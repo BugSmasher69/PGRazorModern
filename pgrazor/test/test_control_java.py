@@ -221,6 +221,13 @@ public final class ResearchSettings {
  public static void read(java.util.Properties p){prefs.read(p);}
  public static void write(java.util.Properties p){prefs.write(p);}
 }''',
+    'dev/pgrazor/RareCandy.java': '''package dev.pgrazor;
+public final class RareCandy {
+ public static boolean enabled(){return false;}
+ public static void setEnabled(boolean on){}
+ public static void read(java.util.Properties p){}
+ public static void write(java.util.Properties p){}
+}''',
     'dev/pgrazor/ShinyScanner.java': '''package dev.pgrazor;
 public final class ShinyScanner {
  static boolean scanning;
