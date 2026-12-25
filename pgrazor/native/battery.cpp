@@ -27,7 +27,6 @@ bool initialized=false,busy=false,faulted=false,hooks_tried=false;uint64_t owner
 std::string hook_note;
 constexpr uint64_t kApplyEveryMs=2000;
 constexpr float kRenderScale=0.5f,kLodBias=0.5f;
-constexpr int kFrameRate=20;
 // While PGRazor's black screen covers the game nothing it draws is seen, so it draws at a quarter of the
 // resolution. The frame rate is left to the user's settings: the black screen is for an unattended Shundo
 // Sniper, and a lower one was not shown to leave its map searches unaffected.
@@ -52,14 +51,19 @@ void event(const std::string &message){
  PgrRuntimeTransportString s[]={{"battery",7},{message.c_str(),uint32_t(message.size())}};tr->emit(19,nullptr,0,s,2);
 }
 
-struct Config {bool res=false,fps=false,quality=false,dark=false,world=false;};
-// "B3|r|f|q|d|w"; anything malformed or stale means everything off (the game's values come back).
+struct Config {bool res=false;int fps=0;bool quality=false,dark=false,world=false;};
+// "B3|r|ff|q|d|w" (14 chars); anything malformed or stale means everything off (the game's values come back).
 Config configured(){
  Config c;auto tr=transport();PgrRuntimeTransportSample a{};char s[32]{};uint32_t n=0;
- if(!tr||tr->sample(&a)||!a.snapshot_fresh||a.fault||tr->get_string(20,s,sizeof(s)-1,&n)||n!=12)return c;
+ if(!tr||tr->sample(&a)||!a.snapshot_fresh||a.fault||tr->get_string(20,s,sizeof(s)-1,&n)||n!=14)return c;
  if(std::memcmp(s,"B3|",3))return c;
- for(int i=3;i<12;i+=2)if((s[i]!='0'&&s[i]!='1')||(i<11&&s[i+1]!='|'))return c;
- c.res=s[3]=='1';c.fps=s[5]=='1';c.quality=s[7]=='1';c.dark=s[9]=='1';c.world=s[11]=='1';return c;
+ // r is at [3], ff is at [4..5], q is at [7], d is at [9], w is at [11], separators at [6,8,10,12]
+ if((s[3]!='0'&&s[3]!='1')||s[6]!='|'||(s[7]!='0'&&s[7]!='1')||s[8]!='|'||(s[9]!='0'&&s[9]!='1')||s[10]!='|'||(s[11]!='0'&&s[11]!='1'))return c;
+ // Parse 2-digit fps: must be 00, 20, or 45
+ if(!(s[4]>='0'&&s[4]<='9')||!(s[5]>='0'&&s[5]<='9'))return c;
+ int fpsVal=(s[4]-'0')*10+(s[5]-'0');
+ if(fpsVal!=0&&fpsVal!=20&&fpsVal!=45)return c;
+ c.res=s[3]=='1';c.fps=fpsVal;c.quality=s[7]=='1';c.dark=s[9]=='1';c.world=s[11]=='1';return c;
 }
 
 // ---- The game's own render steps, skipped while low quality is on ----------------------------------
@@ -283,7 +287,7 @@ void apply(const Config &c){
  const bool urp=asset.get()!=nullptr;
  bool changed=was_skipping!=c.quality;
  const float max_scale=c.dark?kDarkRenderScale:kRenderScale;
- if(c.fps)changed|=fps.on([]{return get_int(app_get_fps);},[](int v){set_int(app_set_fps,v);},[](int now){return now>0&&now<=kFrameRate?now:kFrameRate;});
+ if(c.fps>0){const int target=c.fps;changed|=fps.on([]{return get_int(app_get_fps);},[](int v){set_int(app_set_fps,v);},[target](int now){return now>0&&now<=target?now:target;});}
  else changed|=fps.off([](int v){set_int(app_set_fps,v);});
  if(c.quality)changed|=lod.on([]{return get_float(quality_get_lod);},[](float v){set_float(quality_set_lod,v);},[](float now){return now>kLodBias?kLodBias:now;});
  else changed|=lod.off([](float v){set_float(quality_set_lod,v);});
@@ -326,7 +330,7 @@ void pgr_battery_tick(uint64_t tid,const PgrSharedMetadataOutput *){
  const uint64_t now=clock_ms();
  if(now<next_apply)return;next_apply=now+kApplyEveryMs;
  const Config c=configured();
- if(!(c.res||c.fps||c.quality||c.dark||c.world)&&!held()&&!map_held()&&hidden.empty()&&!encounter)return;
+ if(!(c.res||c.fps>0||c.quality||c.dark||c.world)&&!held()&&!map_held()&&hidden.empty()&&!encounter)return;
  try{
   ensure_bound();
   require(fn<void*(*)()>(boot.runtime.thread_current)()!=nullptr,"owner thread not attached");

@@ -87,8 +87,8 @@ final class SettingsPanel {
     private Switch skipTeleportSwitch;
     private Switch idleWalkSwitch, locationSwitch, vgpSwitch, joystickSwitch, cooldownSwitch, localTimeSwitch, encounterCounterSwitch, encounterOverlaySwitch, spawnSwitch, autoTransferSwitch,
         quickSpinSwitch, bulkTransferSwitch, radiusSpinSwitch, showRewardsSwitch, berrySwitch, quickSummarySwitch, catchPreviewSwitch, luckyEggSwitch, starPieceSwitch, curveSwitch, alwaysHitSwitch, arSwitch, blockNonShinySwitch, transferOverlaySwitch, catchChanceSwitch, autoBallSwitch, autoThrowSwitch, autoThrowMapSwitch, skipCutscenesSwitch, friendEggSwitch, concealUsernameSwitch, routeGiftSwitch,
-        batteryResSwitch, batteryFpsSwitch, batteryQualitySwitch, batteryWorldSwitch, proximityPocketSwitch;
-    private Button autoBallTarget, berryPriority, areaCatch;
+        batteryResSwitch, batteryQualitySwitch, batteryWorldSwitch, proximityPocketSwitch;
+    private Button autoBallTarget, berryPriority, areaCatch, batteryFpsButton;
     // Transfer keep-IV cutoff: a slider and a number field that mirror each other.
     private LinearLayout transferKeepIvRow;
     private SeekBar transferKeepIvSlider;
@@ -110,6 +110,7 @@ final class SettingsPanel {
     private CheckBox vgpStatusToggle, vgpCooldownStop;
     private TextView vgpTimer;
     private static String timerLabel(){int m=Control.vgpTimerMinutes();return "Auto-off timer: "+(m==0?"Off":m<60||m%60!=0?m+" min":m/60+" h");}
+    private static String fpsLabel(){int fps=Control.batteryFpsTarget();return fps==0?"Unlimited":fps+" FPS";}
     // Status / caption lines (muted, readiness driven).
     private TextView state, steeringStatus, spawnStatus, quickSummaryStatus, transferStatus, quickSpinStatus,
         buddyStatus, giftStatus, itemStatus, rocketStatus, battleStatus, quickBallStatus, ivStatus, cameraStatus, interactionStatus;
@@ -1075,8 +1076,9 @@ final class SettingsPanel {
         batteryResSwitch = switchRow(battery, "Lower resolution"); batteryResSwitch.setChecked(Control.batteryLowRes());
         batteryResSwitch.setOnCheckedChangeListener((v,checked) -> { if(checked!=Control.batteryLowRes())Control.setBatteryLowRes(checked); });
         caption(battery, "Draws the map and Pokémon at half resolution. Menus and text stay sharp.");
-        batteryFpsSwitch = switchRow(battery, "Limit to 20 FPS"); batteryFpsSwitch.setChecked(Control.batteryFps20());
-        batteryFpsSwitch.setOnCheckedChangeListener((v,checked) -> { if(checked!=Control.batteryFps20())Control.setBatteryFps20(checked); });
+        batteryFpsButton = button("Frame rate: " + fpsLabel()); battery.addView(batteryFpsButton);
+        batteryFpsButton.setOnClickListener(v -> { int[] options = {0, 20, 45}; int cur = Control.batteryFpsTarget(); int next = 0; for (int i = 0; i < options.length; i++) if (options[i] == cur) { next = options[(i + 1) % options.length]; break; } Control.setBatteryFpsTarget(next); host.refresh(); });
+        caption(battery, "Unlimited uses the game's default. 20 FPS saves battery. 45 FPS is a smooth middle ground for most devices.");
         batteryQualitySwitch = switchRow(battery, "Minimal graphics"); batteryQualitySwitch.setChecked(Control.batteryLowQuality());
         batteryQualitySwitch.setOnCheckedChangeListener((v,checked) -> { if(checked!=Control.batteryLowQuality())Control.setBatteryLowQuality(checked); });
         caption(battery, "Hides shadows, fog, buildings, roads, water, sky and most effects. Keeps lure effects and normal view distance.");
@@ -1558,7 +1560,7 @@ final class SettingsPanel {
         if(concealUsernameValue!=null)set(concealUsernameValue,"Replacement name: "+Control.concealUsernameText());if(concealUsernameValue!=null)concealUsernameValue.setEnabled(Control.concealUsername());
         routeGiftSwitch.setChecked(Control.routeGiftExchange());
         batteryWorldSwitch.setChecked(Control.batteryNoWorld());
-        batteryResSwitch.setChecked(Control.batteryLowRes());batteryFpsSwitch.setChecked(Control.batteryFps20());batteryQualitySwitch.setChecked(Control.batteryLowQuality());proximityPocketSwitch.setChecked(Control.proximityPocketMode());
+        batteryResSwitch.setChecked(Control.batteryLowRes());batteryFpsButton.setText("Frame rate: "+fpsLabel());batteryQualitySwitch.setChecked(Control.batteryLowQuality());proximityPocketSwitch.setChecked(Control.proximityPocketMode());
         status(cutsceneStatus,Control.cutsceneSkipStatus());
         refreshHealing();
         refreshSmartBattle();
