@@ -10,6 +10,10 @@ on:
         description: Publish a full GitHub release
         type: boolean
         default: false
+      test_signing:
+        description: Generate a throwaway CI test signing key (requires publish=false)
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -25,10 +29,14 @@ jobs:
     env:
       PGRAZOR_BUILD_TOOLS: 36.0.0
       PGRAZOR_ANDROID_PLATFORM: android-36
-      PGRAZOR_KEY_ALIAS: ${{ secrets.PGRAZOR_KEY_ALIAS }}
-      PGRAZOR_STORE_PASSWORD: ${{ secrets.PGRAZOR_STORE_PASSWORD }}
-      PGRAZOR_KEY_PASSWORD: ${{ secrets.PGRAZOR_KEY_PASSWORD }}
+      PGRAZOR_TEST_SIGNING: ${{ inputs.test_signing }}
+      PGRAZOR_KEY_ALIAS: ${{ inputs.test_signing && 'pgrazor-test' || secrets.PGRAZOR_KEY_ALIAS }}
+      PGRAZOR_STORE_PASSWORD: ${{ inputs.test_signing && 'pgrazor-ci-test-only' || secrets.PGRAZOR_STORE_PASSWORD }}
+      PGRAZOR_KEY_PASSWORD: ${{ inputs.test_signing && 'pgrazor-ci-test-only' || secrets.PGRAZOR_KEY_PASSWORD }}
     steps:
+      - name: Reject publishing a test-signed build
+        if: inputs.test_signing == true && inputs.publish == true
+        run: throw 'Test signing requires publish=false'
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
