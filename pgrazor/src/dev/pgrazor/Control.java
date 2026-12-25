@@ -1596,6 +1596,7 @@ public final class Control {
             GiftBatchSettings.read(new Properties());
             BuddyEmotionSettings.read(new Properties());
             ResearchSettings.read(new Properties());
+            RareCandy.read(new Properties());
             ShundoSniper.read(new Properties());
             ShinyScanner.read(new Properties());
             PokemonDumpSettings.reset();
@@ -1611,6 +1612,7 @@ public final class Control {
                 GiftBatchSettings.read(p);
                 BuddyEmotionSettings.read(p);
                 ResearchSettings.read(p);
+                RareCandy.read(p);
                 ShundoSniper.read(p);
                 ShinyScanner.read(p);
                 desiredEnabled=Boolean.parseBoolean(p.getProperty("locationSpoofing","true"));
@@ -1809,6 +1811,7 @@ public final class Control {
         GiftBatchSettings.write(p);
         BuddyEmotionSettings.write(p);
         ResearchSettings.write(p);
+        RareCandy.write(p);
         ShundoSniper.write(p);
         ShinyScanner.write(p);
         p.setProperty("locationSpoofing",String.valueOf(desiredEnabled));

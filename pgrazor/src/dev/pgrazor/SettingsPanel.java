@@ -1038,6 +1038,7 @@ final class SettingsPanel {
         launch(tasks, "Mass Evolve", () -> BatchEvolutionSettings.show(activity));
         LinearLayout research = group(page, "Field research");
         launch(research, "Research", () -> ResearchSettings.show(activity));
+        launch(research, "Rare Candy", () -> RareCandyDialog.show(activity));
     }
 
     private void buildEventsPage() {
