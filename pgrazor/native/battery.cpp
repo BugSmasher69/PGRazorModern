@@ -51,19 +51,12 @@ void event(const std::string &message){
  PgrRuntimeTransportString s[]={{"battery",7},{message.c_str(),uint32_t(message.size())}};tr->emit(19,nullptr,0,s,2);
 }
 
-struct Config {bool res=false;int fps=0;bool quality=false,dark=false,world=false;};
-// "B3|r|ff|q|d|w" (14 chars); anything malformed or stale means everything off (the game's values come back).
+using Config=pgr_battery::Config;
+// Anything malformed or stale means everything off (the game's values come back).
 Config configured(){
  Config c;auto tr=transport();PgrRuntimeTransportSample a{};char s[32]{};uint32_t n=0;
- if(!tr||tr->sample(&a)||!a.snapshot_fresh||a.fault||tr->get_string(20,s,sizeof(s)-1,&n)||n!=14)return c;
- if(std::memcmp(s,"B3|",3))return c;
- // r is at [3], ff is at [4..5], q is at [7], d is at [9], w is at [11], separators at [6,8,10,12]
- if((s[3]!='0'&&s[3]!='1')||s[6]!='|'||(s[7]!='0'&&s[7]!='1')||s[8]!='|'||(s[9]!='0'&&s[9]!='1')||s[10]!='|'||(s[11]!='0'&&s[11]!='1'))return c;
- // Parse 2-digit fps: must be 00, 20, or 45
- if(!(s[4]>='0'&&s[4]<='9')||!(s[5]>='0'&&s[5]<='9'))return c;
- int fpsVal=(s[4]-'0')*10+(s[5]-'0');
- if(fpsVal!=0&&fpsVal!=20&&fpsVal!=45)return c;
- c.res=s[3]=='1';c.fps=fpsVal;c.quality=s[7]=='1';c.dark=s[9]=='1';c.world=s[11]=='1';return c;
+ if(!tr||tr->sample(&a)||!a.snapshot_fresh||a.fault||tr->get_string(20,s,sizeof(s)-1,&n))return c;
+ return pgr_battery::parse(s,n);
 }
 
 // ---- The game's own render steps, skipped while low quality is on ----------------------------------
@@ -155,10 +148,10 @@ struct Root {
 // The active URP asset, or null when the game is not using one right now.
 void *pipeline(){void *p=invoke(graphics_pipeline,nullptr);return p&&klass(p)==urp_class?p:nullptr;}
 
-// One managed value PGRazor may lower: the game's value is kept in `original` while ours is applied.
+// One managed value PGRazor may adjust: the game's value is kept in `original` while ours is applied.
 template<class T>struct Knob {
  bool applied=false;T original{},ours{};
- // Lowers it if needed, keeping the game's value. If the game has changed it since, that becomes the
+ // Adjusts it as requested, keeping the game's value. If the game has changed it since, that becomes the
  // value to put back. Returns true when something was set.
  template<class Get,class Set,class Lower>bool on(Get get,Set set,Lower lower){
   const T now=get();
@@ -287,7 +280,7 @@ void apply(const Config &c){
  const bool urp=asset.get()!=nullptr;
  bool changed=was_skipping!=c.quality;
  const float max_scale=c.dark?kDarkRenderScale:kRenderScale;
- if(c.fps>0){const int target=c.fps;changed|=fps.on([]{return get_int(app_get_fps);},[](int v){set_int(app_set_fps,v);},[target](int now){return now>0&&now<=target?now:target;});}
+ if(c.fps>0){const int target=c.fps;changed|=fps.on([]{return get_int(app_get_fps);},[](int v){set_int(app_set_fps,v);},[target](int now){return pgr_battery::requested_frame_rate(now,target);});}
  else changed|=fps.off([](int v){set_int(app_set_fps,v);});
  if(c.quality)changed|=lod.on([]{return get_float(quality_get_lod);},[](float v){set_float(quality_set_lod,v);},[](float now){return now>kLodBias?kLodBias:now;});
  else changed|=lod.off([](float v){set_float(quality_set_lod,v);});

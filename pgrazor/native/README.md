@@ -32,6 +32,8 @@ expiry, duplicate install and telemetry. The separate explicit selftest uses onl
 an own function; neither test proves correctness of the game's target ABI.
 
 Compile a focused harness with `python pgrazor/native_harness.py map_tap`.
+The battery wire-format and frame-rate policy regression is available as
+`python pgrazor/native_harness.py battery_config`.
 To run it against a reviewed core, add `--serial <device>` and, if needed,
 `--adb <path>` or `--library <core.so>`. Select `--abi arm64-v8a` for a physical
 ARM64 device; the default is x86_64. The runner checks the device shell architecture,

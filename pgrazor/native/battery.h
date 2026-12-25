@@ -3,7 +3,8 @@
 #include "shared_metadata.h"
 // Battery usage. Transport string slot 20 carries "B3|<low resolution>|<fps target>|<minimal graphics>|<black
 // screen>|<no 3D world>" where low/minimal/black/world are each 0 or 1, and fps target is two digits:
-// 00 (unlimited), 20, or 45. Total length: 14 characters. Minimal graphics also switches on the map
+// 00 (unlimited), 20, or 45. The current payload is 13 characters; the original one-digit FPS form is
+// 12 characters and remains accepted. Minimal graphics also switches on the map
 // detail cuts in map_detail.inc. While a setting is on, this module keeps the game's Unity graphics at the
 // lower value, re-applied every few seconds because the game sets some of them itself:
 //   black screen:   PGRazor's black screen covers the game, so a 0.25 render scale (frame rate kept);
