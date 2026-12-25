@@ -1,4 +1,5 @@
 #include "battery.h"
+#include "battery_config.h"
 #include "game_bindings.h"
 #include "hook_engine.h"
 #include "runtime_bootstrap.h"
