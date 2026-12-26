@@ -228,26 +228,28 @@ public final class RareCandyDialog {
         candyBadge.setMinimumWidth(Theme.dp(ui, 40));
         row.addView(candyBadge);
 
-        // Center: stop name + task + distance
+        // Center: the task is the primary instruction; the stop and distance are secondary details.
         LinearLayout texts = new LinearLayout(ui);
         texts.setOrientation(LinearLayout.VERTICAL);
         texts.setPadding(0, 0, Theme.dp(ui, 4), 0);
 
+        TextView taskView = new TextView(ui);
+        taskView.setText(taskText(entry));
+        taskView.setTextSize(Theme.TYPE_BODY);
+        taskView.setTypeface(Theme.medium());
+        taskView.setTextColor(Theme.ink());
+        taskView.setMaxLines(3);
+        taskView.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        texts.addView(taskView);
+
         TextView nameView = new TextView(ui);
         nameView.setText(entry.stopName.isEmpty() ? "Unknown PokéStop" : entry.stopName);
-        nameView.setTextSize(14);
-        nameView.setTypeface(Theme.medium());
+        nameView.setTextSize(Theme.TYPE_MICRO);
+        nameView.setTextColor(Theme.muted());
+        nameView.setPadding(0, Theme.dp(ui, 3), 0, 0);
         nameView.setMaxLines(1);
         nameView.setEllipsize(android.text.TextUtils.TruncateAt.END);
         texts.addView(nameView);
-
-        TextView taskView = new TextView(ui);
-        taskView.setText(entry.task);
-        taskView.setTextSize(12);
-        taskView.setTextColor(Theme.muted());
-        taskView.setMaxLines(2);
-        taskView.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        texts.addView(taskView);
 
         if (hasLocation) {
             double distKm = RareCandyData.distanceKm(currentLat, currentLon, entry.lat, entry.lng);
@@ -255,6 +257,7 @@ public final class RareCandyDialog {
             distView.setText(RareCandyData.formatDistance(distKm));
             distView.setTextSize(11);
             distView.setTextColor(Theme.accent());
+            distView.setPadding(0, Theme.dp(ui, 2), 0, 0);
             texts.addView(distView);
         }
 
@@ -266,7 +269,15 @@ public final class RareCandyDialog {
         // Tap handler: walk / teleport / copy coords
         row.setOnClickListener(v -> showQuestActions(state, entry));
 
-        state.questList.addView(row);
+        // Keep separate cards visually distinct instead of letting adjacent rows touch.
+        LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        rowParams.bottomMargin = Theme.dp(ui, Theme.SPACE_3);
+        state.questList.addView(row, rowParams);
+    }
+
+    private static String taskText(RareCandyData.Entry entry) {
+        return entry.task.isEmpty() ? "Task details unavailable" : entry.task;
     }
 
     private static void showQuestActions(State state, RareCandyData.Entry entry) {
@@ -279,18 +290,21 @@ public final class RareCandyDialog {
         int pad = Theme.dp(ui, 16);
         body.setPadding(pad, pad, pad, pad);
 
+        TextView taskLine = new TextView(ui);
+        taskLine.setText(taskText(entry));
+        taskLine.setTextSize(Theme.TYPE_SECTION);
+        taskLine.setTypeface(Theme.medium());
+        taskLine.setTextColor(Theme.ink());
+        taskLine.setPadding(0, 0, 0, Theme.dp(ui, 8));
+        body.addView(taskLine);
+
         TextView title = new TextView(ui);
         title.setText(entry.stopName.isEmpty() ? "Unknown PokéStop" : entry.stopName);
-        title.setTextSize(15);
-        title.setTypeface(Theme.medium());
+        title.setTextSize(Theme.TYPE_MICRO);
+        title.setTextColor(Theme.muted());
+        title.setMaxLines(2);
+        title.setEllipsize(android.text.TextUtils.TruncateAt.END);
         body.addView(title);
-
-        TextView taskLine = new TextView(ui);
-        taskLine.setText(entry.task);
-        taskLine.setTextSize(13);
-        taskLine.setTextColor(Theme.muted());
-        taskLine.setPadding(0, Theme.dp(ui, 4), 0, Theme.dp(ui, 4));
-        body.addView(taskLine);
 
         TextView rewardLine = new TextView(ui);
         rewardLine.setText(entry.rewardText);
@@ -341,6 +355,9 @@ public final class RareCandyDialog {
 
         detail.setOnShowListener(d -> {
             Theme.style(body);
+            // Theme.style recolours the whole tree; restore the quest hierarchy afterwards.
+            taskLine.setTextColor(Theme.ink());
+            title.setTextColor(Theme.muted());
             Theme.chrome(detail);
 
             walk.setOnClickListener(v -> {
