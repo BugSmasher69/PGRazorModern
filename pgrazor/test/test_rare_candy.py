@@ -101,6 +101,15 @@ class RareCandyStructureTests(unittest.TestCase):
         self.assertIn('formatDistance', data, 'Data model must have formatDistance()')
         self.assertIn('MAX_ENTRIES', data, 'Data model must cap entries')
 
+    def test_dialog_renders_the_selected_order(self):
+        dialog = (ROOT / 'src/dev/pgrazor/RareCandyDialog.java').read_text(encoding='utf-8')
+        self.assertIn('RareCandyController.sortQuests(snapshot.entries, sortMode, lat, lon)', dialog)
+        self.assertIn('sortMode != state.shownSortMode', dialog)
+        self.assertIn('state.shownSortMode = sortMode', dialog)
+        self.assertIn('!order.equals(state.shownOrder)', dialog)
+        self.assertIn('positionChanged(lat, lon, state.shownLatitude, state.shownLongitude)', dialog)
+        self.assertIn('Stop the farm before changing sort.', dialog)
+
 
 class RareCandyJavaParserTests(unittest.TestCase):
     """Compile and run the Java data model test on the JVM with Android's org.json."""

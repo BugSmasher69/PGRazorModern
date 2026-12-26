@@ -13,9 +13,12 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
+import java.util.Collections;
+import java.util.List;
 
 /** Quest list and farm controls. Fetching is owned by {@link RareCandy}, not by this dialog. */
 public final class RareCandyDialog {
+    private static final double LIST_REFRESH_METERS = 25.0;
     private RareCandyDialog() {}
 
     public static void show(Activity activity) {
@@ -57,7 +60,10 @@ public final class RareCandyDialog {
         });
         controls.addView(state.travel, new LinearLayout.LayoutParams(0, Theme.dp(ui, 48), 1f));
         state.sort = button(ui, sortLabel());
-        state.sort.setOnClickListener(v -> { Control.rareCandyCycleSort(); refresh(state); });
+        state.sort.setOnClickListener(v -> {
+            if (Control.rareCandyRunning()) { toast(activity, "Stop the farm before changing sort."); return; }
+            Control.rareCandyCycleSort(); refresh(state);
+        });
         controls.addView(state.sort, new LinearLayout.LayoutParams(0, Theme.dp(ui, 48), 1f));
         body.addView(controls);
 
@@ -180,7 +186,11 @@ public final class RareCandyDialog {
         }
         RareCandyData.Snapshot shownSnapshot;
         String shownError = "";
-        boolean closed;
+        int shownSortMode = -1;
+        List<RareCandyData.Entry> shownOrder = Collections.emptyList();
+        double shownLatitude = Double.NaN, shownLongitude = Double.NaN;
+        double checkedLatitude = Double.NaN, checkedLongitude = Double.NaN;
+        boolean shownEnabled, closed;
         final Runnable poll = new Runnable() {
             public void run() {
                 if (closed || dialog == null || !dialog.isShowing()) return;
@@ -202,6 +212,8 @@ public final class RareCandyDialog {
 
         RareCandyData.Snapshot snapshot = RareCandy.snapshot();
         String error = RareCandy.error();
+        int sortMode = Control.rareCandySortMode();
+        double lat = Control.currentLatitude(), lon = Control.currentLongitude();
         if (!enabled) {
             state.status.setText("Rare Candy farm is off.");
             state.status.setTextColor(Theme.muted());
@@ -221,21 +233,46 @@ public final class RareCandyDialog {
                 + " · Updated " + age + (error.isEmpty() ? "" : " · " + error));
             state.status.setTextColor(Theme.muted());
         }
-        if (snapshot != state.shownSnapshot || !error.equals(state.shownError) || !enabled) {
+        List<RareCandyData.Entry> order = state.shownOrder;
+        // Re-sort when position changes so nearest order and distance ties stay current; only redraw
+        // when that order changes or we have moved far enough to refresh the displayed distances.
+        if (!enabled || snapshot == null || snapshot.entries.isEmpty()) {
+            order = Collections.emptyList();
+        } else if (snapshot != state.shownSnapshot || sortMode != state.shownSortMode || enabled != state.shownEnabled
+                || Double.compare(lat, state.checkedLatitude) != 0 || Double.compare(lon, state.checkedLongitude) != 0) {
+            state.checkedLatitude = lat;
+            state.checkedLongitude = lon;
+            order = RareCandyController.sortQuests(snapshot.entries, sortMode, lat, lon);
+        }
+        if (snapshot != state.shownSnapshot || !error.equals(state.shownError) || enabled != state.shownEnabled
+                || sortMode != state.shownSortMode || !order.equals(state.shownOrder)
+                || (enabled && snapshot != null && !snapshot.entries.isEmpty()
+                && positionChanged(lat, lon, state.shownLatitude, state.shownLongitude))) {
             state.shownSnapshot = snapshot;
             state.shownError = error;
-            rebuildList(state, snapshot, enabled);
+            state.shownEnabled = enabled;
+            state.shownSortMode = sortMode;
+            state.shownOrder = order;
+            state.shownLatitude = lat;
+            state.shownLongitude = lon;
+            rebuildList(state, order, lat, lon);
         }
     }
 
-    private static void rebuildList(State state, RareCandyData.Snapshot snapshot, boolean enabled) {
+    private static boolean positionChanged(double lat, double lon, double previousLat, double previousLon) {
+        boolean located = Double.isFinite(lat) && Double.isFinite(lon);
+        boolean previousLocated = Double.isFinite(previousLat) && Double.isFinite(previousLon);
+        if (located != previousLocated) return true;
+        if (!located) return false;
+        double distance = RareCandyData.distanceKm(previousLat, previousLon, lat, lon);
+        return !Double.isFinite(distance) || distance * 1000 >= LIST_REFRESH_METERS;
+    }
+
+    private static void rebuildList(State state, List<RareCandyData.Entry> order, double lat, double lon) {
         Context ui = state.questList.getContext();
         state.questList.removeAllViews();
-        if (!enabled) return;
-        if (snapshot == null || snapshot.entries.isEmpty()) return;
-        double lat = Control.currentLatitude(), lon = Control.currentLongitude();
         boolean located = Double.isFinite(lat) && Double.isFinite(lon);
-        for (RareCandyData.Entry entry : snapshot.entries) {
+        for (RareCandyData.Entry entry : order) {
             addQuestRow(ui, state, entry, lat, lon, located);
         }
     }

@@ -120,6 +120,20 @@ public final class ControlSettingsReloadTest {
         for(double preset:new double[]{0,9.3,16,30,0}){
             if(Control.cycleWalkSpeed()!=preset)throw new AssertionError("Unexpected quick speed, expected "+preset);
         }
+        // The explicit target wins over any lingering legacy boolean; 60 survives import and reload.
+        java.util.Properties fps=new java.util.Properties();
+        fps.setProperty("batteryFps20","true");fps.setProperty("batteryFpsTarget","0");
+        Control.importSettings(app,fps,9.3); Control.flushSettings(5000);
+        if(Control.batteryFpsTarget()!=0)throw new AssertionError("Explicit Unlimited lost to legacy 20 FPS");
+        fps.setProperty("batteryFpsTarget","60");
+        Control.importSettings(app,fps,9.3); Control.flushSettings(5000);load.invoke(null,app);
+        if(Control.batteryFpsTarget()!=60||!Control.batteryConfig().contains("|60|"))throw new AssertionError("60 FPS lost on import/reload");
+        java.util.Properties legacyFps=Control.exportSettings();legacyFps.remove("batteryFpsTarget");legacyFps.setProperty("batteryFps20","true");
+        ((SettingsWriter)writer.get(null)).submit(legacyFps);load.invoke(null,app);
+        if(Control.batteryFpsTarget()!=20)throw new AssertionError("Legacy 20 FPS did not migrate");
+        legacyFps.setProperty("batteryFps20","false");
+        ((SettingsWriter)writer.get(null)).submit(legacyFps);load.invoke(null,app);
+        if(Control.batteryFpsTarget()!=0)throw new AssertionError("Legacy off did not migrate to Unlimited");
         Control.setDarkTheme(false); Control.flushSettings(5000);
         Object original=writer.get(null);
         writer.set(null,new SettingsWriter(Runnable::run,p->{throw new IOException("disk unavailable");},e->{}));

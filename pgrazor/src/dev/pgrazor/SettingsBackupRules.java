@@ -128,7 +128,7 @@ public final class SettingsBackupRules {
         // "0" is the off value of backups made before VGP+ took an ordered berry list.
         if(key.equals("smartCatchBerry")){if(value.equals("0"))return;try{BerryPriority.parse(value,BerryPriority::validVgpId);}catch(IllegalArgumentException invalid){throw new JSONException("Invalid smart catch berry");}return;}
         int n;try{n=Integer.parseInt(value);}catch(NumberFormatException e){throw new JSONException("Invalid "+key);}
-        if(key.equals("batteryFpsTarget")){require(n==0||n==20||n==45,"Invalid frame rate limit");return;}
+        if(key.equals("batteryFpsTarget")){require(n==0||n==20||n==45||n==60,"Invalid frame rate limit");return;}
         if(key.equals("shinyScanSpeed")){require(n>=0&&n<=2,"Invalid Shiny Scanner speed");return;}
         if(key.equals("shinyScanDailyLimit")){require(n==0||n==2000||n==5000||n==8000,"Invalid Shiny Scanner daily limit");return;}
         if(key.equals("autoRocketTargets")){require(n==0||n==1,"Invalid Auto Rocket battles");return;}

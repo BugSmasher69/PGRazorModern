@@ -129,6 +129,12 @@ The first implementation changed the setting, persistence, protocol, and native 
 
 The battery configuration continues to use its existing transport string slot; the Rare Candy additions were separate transport changes.
 
+### Follow-up: 60 FPS
+
+- The selector now cycles **Unlimited → 20 FPS → 45 FPS → 60 FPS → Unlimited**. The 60 FPS option requests an exact target; it can raise a lower game default or lower a higher one, and actual rendering still depends on the device and game.
+- The new target is saved as `batteryFpsTarget=60`, accepted in settings backups, and encoded as `60` in the same 13-character payload. The legacy 12-character input and old `batteryFps20` boolean remain supported; an explicit Unlimited choice takes precedence over the old boolean.
+- The in-app search catalogue and website guide describe all four options. The broader optimization ideas remain a backlog, not completed behavior.
+
 ## Design and validation boundary
 
 The design notes and this first-reiteration overview describe the intended behavior and the implementation work. Device-free tests and native fixtures do not by themselves prove live nycpokemap behavior, physical-phone rendering, or every gameplay callback on a real device. Those remain focused device-validation items rather than claims made by this design set.

@@ -1083,7 +1083,8 @@ public final class Control {
     // the game at the chosen frame rate, and turns off shadows, anti-aliasing and far detail, putting the game's own
     // values back when a setting is turned off.
     private static volatile boolean batteryLowRes, batteryLowQuality, proximityPocketMode, pocketBlackout;
-    /** 0 = unlimited (game's own default), 20 = battery saver, 45 = smooth middle ground. */
+    /** 0 = unlimited (game's own default), 20 = battery saver, 45 = middle ground, 60 = smoother motion. */
+    private static final int[] BATTERY_FPS_TARGETS={0,20,45,60};
     private static volatile int batteryFpsTarget;
     private static volatile boolean batteryNoWorld;
     public static boolean batteryNoWorld(){return batteryNoWorld;}
@@ -1094,13 +1095,17 @@ public final class Control {
     public static boolean proximityPocketMode(){return proximityPocketMode;}
     public static boolean pocketBlackout(){return pocketBlackout;}
     public static void setBatteryLowRes(boolean on){batteryLowRes=on;saveSettings();event("battery","lower resolution "+(on?"ON":"OFF"));}
-    public static void setBatteryFpsTarget(int fps){if(fps!=0&&fps!=20&&fps!=45)return;batteryFpsTarget=fps;saveSettings();event("battery","fps target "+fps);}
+    public static void setBatteryFpsTarget(int fps){if(fps!=0&&fps!=20&&fps!=45&&fps!=60)return;batteryFpsTarget=fps;saveSettings();event("battery","fps target "+fps);}
+    public static void cycleBatteryFpsTarget(){
+        int next=0;for(int i=0;i<BATTERY_FPS_TARGETS.length;i++)if(BATTERY_FPS_TARGETS[i]==batteryFpsTarget){next=BATTERY_FPS_TARGETS[(i+1)%BATTERY_FPS_TARGETS.length];break;}
+        setBatteryFpsTarget(next);
+    }
     public static void setBatteryLowQuality(boolean on){batteryLowQuality=on;saveSettings();event("battery","minimal graphics "+(on?"ON":"OFF"));}
     public static void setProximityPocketMode(boolean on){proximityPocketMode=on;if(!on)pocketBlackout=false;saveSettings();event("battery","proximity pocket mode "+(on?"ON":"OFF"));}
     static void setPocketBlackout(boolean on){pocketBlackout=on;}
-    /** "B3|lowRes|fpsTarget|minimalGraphics|blackScreen|noWorld" for the native graphics module (transport slot 20). fpsTarget is two digits: 00, 20, or 45. */
+    /** "B3|lowRes|fpsTarget|minimalGraphics|blackScreen|noWorld" for the native graphics module (transport slot 20). fpsTarget is two digits: 00, 20, 45, or 60. */
     public static String batteryConfig(){
-        String fpsDigits=batteryFpsTarget==45?"45":batteryFpsTarget==20?"20":"00";
+        String fpsDigits=batteryFpsTarget==0?"00":Integer.toString(batteryFpsTarget);
         StringBuilder s=new StringBuilder("B3|").append(batteryLowRes?1:0).append('|').append(fpsDigits).append('|').append(batteryLowQuality?1:0).append('|').append((ShundoSniper.dark()||pocketBlackout)?1:0);
         s.append('|').append(batteryNoWorld?1:0);
         return s.toString();}
@@ -1912,9 +1917,9 @@ public final class Control {
                 concealUsernameText=validConcealUsernameText(savedConceal)?savedConceal:CONCEAL_USERNAME_DEFAULT;
                 routeGiftExchange=Boolean.parseBoolean(p.getProperty("routeGiftExchange","false"));
                 batteryLowRes=Boolean.parseBoolean(p.getProperty("batteryLowRes","false"));
-                // Migration: the old batteryFps20 boolean maps to batteryFpsTarget 0 or 20.
+                // Migration: an explicit target wins, including Unlimited; otherwise the old boolean maps to 0 or 20.
                 String savedFps=p.getProperty("batteryFpsTarget","");
-                if("20".equals(savedFps)||"45".equals(savedFps))batteryFpsTarget=Integer.parseInt(savedFps);
+                if("0".equals(savedFps)||"20".equals(savedFps)||"45".equals(savedFps)||"60".equals(savedFps))batteryFpsTarget=Integer.parseInt(savedFps);
                 else if("true".equals(p.getProperty("batteryFps20","false")))batteryFpsTarget=20;
                 else batteryFpsTarget=0;
                 batteryLowQuality=Boolean.parseBoolean(p.getProperty("batteryLowQuality","false"));

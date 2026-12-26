@@ -1,8 +1,10 @@
 # Performance: 45 FPS Lock + Optimization Ideas
 
+The original 45 FPS design is retained below. The follow-up adds **60 FPS** as a fourth selector option (Unlimited, 20, 45, 60); it uses the same two-digit native field and keeps the legacy boolean payload and saved setting compatible. The optimization backlog remains proposed work.
+
 ## Part 1: 45 FPS Lock Feature
 
-### Current State
+### Original state (before the selector)
 
 The battery section in **Settings → Display & Performance** has:
 
@@ -19,18 +21,19 @@ The 20 FPS lock is a **boolean** (on/off). The native protocol string is:
 B3|lowRes|fps20|minimalGraphics|blackScreen|noWorld   (12 chars, each flag 0 or 1)
 ```
 
-### Design: 45 FPS Lock
+### Design: 45 FPS and the 60 FPS follow-up
 
-Replace the boolean 20 FPS switch with a **three-state FPS selector**:
+Replace the boolean 20 FPS switch with a **four-state FPS selector** (the original iteration added 45 FPS; 60 FPS is the follow-up):
 
 ```
 Frame rate limit:  [Unlimited ▾]
                     Unlimited
                     20 FPS (battery saver)
                     45 FPS (smooth + efficient)
+                    60 FPS (smoother motion; may use more battery)
 ```
 
-This replaces the existing "Limit to 20 FPS" switch with a cycle button (same pattern as `throwGrade`, `autoBallTarget`, etc.).
+This replaces the existing "Limit to 20 FPS" switch with a cycle button (same pattern as `throwGrade`, `autoBallTarget`, etc.). The order is Unlimited → 20 → 45 → 60 → Unlimited.
 
 ### Protocol Change
 
@@ -41,7 +44,7 @@ Option A uses a two-digit FPS field, making the current payload 13 characters:
 ```
 B3|lowRes|fpsMode|minimalGraphics|blackScreen|noWorld
 ```
-Where `fpsMode` is now two chars: `00` = unlimited, `20` = 20 FPS, `45` = 45 FPS.
+Where `fpsMode` is now two chars: `00` = unlimited, `20` = 20 FPS, `45` = 45 FPS, `60` = 60 FPS.
 
 Native parses the current 13-character payload (`n == 13`): `fpsMode` is at `s[5..6]`, with
 separators at `s[4]`, `s[7]`, `s[9]`, and `s[11]`. The native consumer also accepts the original
@@ -51,10 +54,10 @@ separators at `s[4]`, `s[7]`, `s[9]`, and `s[11]`. The native consumer also acce
 ```
 B3|lowRes|fpsN|minimalGraphics|blackScreen|noWorld
 ```
-Where `fpsN` is a single digit: `0` = unlimited, `2` = 20 FPS, `4` = 45 FPS.
+Where `fpsN` is a single digit in the original proposal: `0` = unlimited, `2` = 20 FPS, `4` = 45 FPS. It was not implemented; the follow-up uses `60` in Option A without changing the wire length.
 
 Both options require coordinated Java + native changes. Option A is more explicit
-and future-proof (could add 30, 60 later). Option B is minimal.
+and future-proof (now also supports 60 FPS). Option B is minimal.
 
 ### Java Changes (Control.java)
 
@@ -63,12 +66,12 @@ and future-proof (could add 30, 60 later). Option B is minimal.
 private static volatile boolean batteryFps20;
 
 // With:
-private static volatile int batteryFpsTarget;  // 0 = unlimited, 20, 45
+private static volatile int batteryFpsTarget;  // 0 = unlimited, 20, 45, 60
 
 // Public API:
 public static int batteryFpsTarget() { return batteryFpsTarget; }
 public static void setBatteryFpsTarget(int fps) {
-    if (fps != 0 && fps != 20 && fps != 45) return;
+    if (fps != 0 && fps != 20 && fps != 45 && fps != 60) return;
     batteryFpsTarget = fps;
     saveSettings();
     event("battery", "fps target " + fps);
@@ -78,6 +81,7 @@ public static void setBatteryFpsTarget(int fps) {
 // "B3|0|00|0|0|0"  (unlimited)
 // "B3|0|20|0|0|0"  (20 FPS)
 // "B3|0|45|0|0|0"  (45 FPS)
+// "B3|0|60|0|0|0"  (60 FPS)
 ```
 
 ### Native Changes (battery.cpp)
@@ -86,14 +90,14 @@ public static void setBatteryFpsTarget(int fps) {
 // Config struct gains:
 struct Config {
     bool res = false;
-    int fps = 0;        // was: bool fps; now: 0, 20, or 45
+    int fps = 0;        // was: bool fps; now: 0, 20, 45, or 60
     bool quality = false;
     bool dark = false;
     bool world = false;
 };
 
 // configured() parses the current 13-char string (and the legacy 12-char form).
-// apply() uses fps as an exact target, including raising a lower game default to 45:
+// apply() uses fps as an exact target, including raising a lower game default to 45 or 60:
 if (c.fps > 0) {
     changed |= fps.on(
         []{ return get_int(app_get_fps); },
@@ -116,17 +120,9 @@ batteryFpsSwitch = switchRow(battery, "Limit to 20 FPS");
 // New:
 Button fpsButton = button("Frame rate: " + fpsLabel());
 battery.addView(fpsButton);
-fpsButton.setOnClickListener(v -> {
-    int[] options = {0, 20, 45};
-    int current = Control.batteryFpsTarget();
-    int next = 0;
-    for (int i = 0; i < options.length; i++)
-        if (options[i] == current) { next = options[(i + 1) % options.length]; break; }
-    Control.setBatteryFpsTarget(next);
-    host.refresh();
-});
+fpsButton.setOnClickListener(v -> { Control.cycleBatteryFpsTarget(); host.refresh(); });
 caption(battery, "Unlimited uses the game's default. 20 FPS saves battery. "
-    + "45 FPS is a smooth middle ground for most devices.");
+    + "45 FPS is a middle ground. 60 FPS targets smoother motion but may use more battery.");
 ```
 
 ---
@@ -185,7 +181,7 @@ These extend what `battery.cpp` already does to the game's Unity renderer.
 
 ### Quick wins (low effort, immediate impact):
 
-1. **45 FPS lock** — This is the user request. Replaces the 20 FPS boolean with a three-state selector. ~1 day of work.
+1. **45 FPS lock** — Original request; replaced the 20 FPS boolean with a three-state selector. The follow-up adds 60 FPS as a fourth state. The feature is implemented; the remaining ideas are backlog.
 2. **Far plane reduction** — One line in battery.cpp. Immediately reduces the number of tiles and objects the GPU needs to process.
 3. **Post-processing bypass** — Hook `RenderPostProcessing` and skip it in battery mode. Saves ~3-8 ms/frame on most devices.
 4. **LOD distance** — Change `kLodBias` from 0.5 to 0.25 or make it configurable. Reduces triangle count.
@@ -209,7 +205,7 @@ These extend what `battery.cpp` already does to the game's Unity renderer.
 
 | File | Change |
 |------|--------|
-| `pgrazor/src/dev/pgrazor/Control.java` | Replace `batteryFps20` boolean with `batteryFpsTarget` int; update `batteryConfig()` |
+| `pgrazor/src/dev/pgrazor/Control.java` | Replace `batteryFps20` boolean with `batteryFpsTarget` int (0/20/45/60); update `batteryConfig()` |
 | `pgrazor/src/dev/pgrazor/SettingsPanel.java` | Replace switch with cycle button |
 | `pgrazor/native/battery.cpp` | Parse the 13-char protocol (plus legacy 12-char input); use the exact FPS target |
 | `pgrazor/native/battery.h` | Update documentation comment |

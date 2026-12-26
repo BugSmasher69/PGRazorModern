@@ -21,7 +21,7 @@ inline int requested_frame_rate(int current,int selected) {
     return selected>0?selected:current;
 }
 
-// Current Java payload: B3|r|ff|q|d|w (13 characters), where ff is 00, 20 or 45.
+// Current Java payload: B3|r|ff|q|d|w (13 characters), where ff is 00, 20, 45 or 60.
 // The original B3|r|f|q|d|w payload (12 characters) remains accepted for compatibility.
 inline Config parse(const char *s,uint32_t n) {
     Config c;
@@ -38,7 +38,7 @@ inline Config parse(const char *s,uint32_t n) {
         if(s[5]<'0'||s[5]>'9'||s[6]<'0'||s[6]>'9')return c;
         const int fps=(s[5]-'0')*10+(s[6]-'0');
         const int quality=bit(s[8]),dark=bit(s[10]),world=bit(s[12]);
-        if((fps!=0&&fps!=20&&fps!=45)||quality<0||dark<0||world<0)return c;
+        if((fps!=0&&fps!=20&&fps!=45&&fps!=60)||quality<0||dark<0||world<0)return c;
         c.res=res; c.fps=fps; c.quality=quality; c.dark=dark; c.world=world;
     }
     c.valid=true;

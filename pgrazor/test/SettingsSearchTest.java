@@ -28,6 +28,8 @@ public final class SettingsSearchTest {
         eq("Evolve applies to", SettingsSearch.cleanName("Applies to: current transfer rules"));
         eq("Evolve species", SettingsSearch.cleanName("Selected species (3)"));
         eq("Auto ball target", SettingsSearch.cleanName("  Auto ball target: 90%  "));
+        eq("Frame rate", SettingsSearch.cleanName("Frame rate: Unlimited"));
+        eq("Frame rate", SettingsSearch.cleanName("Frame rate: 60 FPS"));
         eq("", SettingsSearch.cleanName(null));
     }
 
@@ -95,6 +97,15 @@ public final class SettingsSearchTest {
         eq("Location spoofing", single(search.find("mock location")));
         eq("Dark theme", single(search.find("light mode")));
         eq("Autopilot status", single(search.find("hide banner")));
+
+        SettingsSearch frame = new SettingsSearch();
+        frame.add("Frame rate", "Battery usage", "Display & Performance", 4);
+        for (String query : new String[]{"frame rate", "fps", "20", "45", "60", "60 fps", "unlimited", "limit to 20 fps"})
+            eq("Frame rate", single(frame.find(query)));
+        eq("Choose Unlimited, 20 FPS, 45 FPS, or 60 FPS for the game.", frame.find("60").get(0).description);
+        frame.add("Rare Candy", "Field research", "Automation", 5);
+        eq("Rare Candy", single(frame.find("rare candy farm")));
+        eq("Rare Candy", single(frame.find("nycpokemap")));
     }
 
     private static void emptyQueries() {
