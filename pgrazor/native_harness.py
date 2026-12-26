@@ -86,6 +86,12 @@ def main(argv=None):
                 entry['included_source_sha256'] = native_build.sha256(root/'native'/('always_hit.cpp' if source.stem=='safari_always_hit_test' else 'throws.cpp'))
             if source.stem in ('runtime_bootstrap_namespace_test', 'runtime_loader_live_test'):
                 entry['included_source_sha256'] = native_build.sha256(root/'native/runtime_bootstrap.cpp')
+            if source.stem == 'rare_candy_handoff_test':
+                extra_flags = ['-fexceptions', root/'native/rare_candy_target.cpp']
+                entry['included_source_sha256'] = native_build.sha256(root/'native/radius_spin.cpp')
+                entry['included_contract_sha256'] = {
+                    name: native_build.sha256(root/'native'/name)
+                    for name in ('rare_candy_native.inc', 'rare_candy.h', 'rare_candy_target.cpp', 'rare_candy_target.h')}
             if source.stem == 'unity_scheduler_diag_test':
                 if args.abi != 'x86_64':
                     raise RuntimeError('unity_scheduler_diag uses an x86_64 hook seam; ARM veneer execution is covered by unity_scheduler')

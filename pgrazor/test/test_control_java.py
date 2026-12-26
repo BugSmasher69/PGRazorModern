@@ -221,12 +221,42 @@ public final class ResearchSettings {
  public static void read(java.util.Properties p){prefs.read(p);}
  public static void write(java.util.Properties p){prefs.write(p);}
 }''',
+    'dev/pgrazor/RareCandyData.java': '''package dev.pgrazor;
+import java.util.*;
+public final class RareCandyData {
+ public static final class Entry {
+  public final String stopName,task,rewardText,fortId; public final double lat,lng;
+  public final int candyAmount; public final long fetchedAt;
+  public Entry(String n,double a,double o,String t,String r,int c,long f,String id){
+   stopName=n;lat=a;lng=o;task=t;rewardText=r;candyAmount=c;fetchedAt=f;fortId=id==null?"":id;
+  }
+  public Entry(String n,double a,double o,String t,String r,int c,long f){this(n,a,o,t,r,c,f,"");}
+ }
+ public static final class Snapshot {
+  public final List<Entry> entries; public final long serverTime,fetchedAt;
+  public Snapshot(List<Entry> e,long s,long f){entries=Collections.unmodifiableList(new ArrayList<>(e));serverTime=s;fetchedAt=f;}
+ }
+ public static double distanceKm(double a,double b,double c,double d){
+  double r=Math.PI/180,x=(c-a)*r,y=(d-b)*r;
+  double h=Math.sin(x/2)*Math.sin(x/2)+Math.cos(a*r)*Math.cos(c*r)*Math.sin(y/2)*Math.sin(y/2);
+  return 6371.0*2*Math.asin(Math.sqrt(h));
+ }
+}''',
     'dev/pgrazor/RareCandy.java': '''package dev.pgrazor;
 public final class RareCandy {
- public static boolean enabled(){return false;}
- public static void setEnabled(boolean on){}
- public static void read(java.util.Properties p){}
- public static void write(java.util.Properties p){}
+ public interface Listener {void changed();}
+ private static boolean on; private static RareCandyData.Snapshot snapshot;
+ public static boolean enabled(){return on;}
+ public static void setEnabled(boolean value){on=value;Control.onRareCandyPreferenceChanged(value);}
+ public static void read(java.util.Properties p){on=Boolean.parseBoolean(p.getProperty("rareCandyEnabled","false"));}
+ public static void write(java.util.Properties p){p.setProperty("rareCandyEnabled",String.valueOf(on));}
+ public static void resetRuntime(){snapshot=null;}
+ public static RareCandyData.Snapshot snapshot(){return snapshot;}
+ public static void addListener(Listener listener){}
+ public static void tick(){}
+ public static String error(){return "";}
+ public static boolean fetching(){return false;}
+ public static void refreshNow(){}
 }''',
     'dev/pgrazor/ShinyScanner.java': '''package dev.pgrazor;
 public final class ShinyScanner {
@@ -330,7 +360,7 @@ class ControlJavaTests(unittest.TestCase):
                 source.write_text(text, encoding='utf-8')
                 sources.append(source)
             sources.extend(ROOT / 'src/dev/pgrazor' / name for name in (
-                'Control.java', 'RocketLineups.java', 'RaidLineup.java', 'AutoRaidPreferences.java',
+                'Control.java', 'RareCandyController.java', 'RocketLineups.java', 'RaidLineup.java', 'AutoRaidPreferences.java',
                 'MapCatchStatus.java', 'MotionEngine.java', 'LocationState.java', 'GameRoutesController.java',
                 'CameraHeadingState.java', 'CameraSteering.java', 'JoystickVisibilityState.java',
                 'BerryPriority.java', 'MapTapSequence.java', 'CooldownState.java',

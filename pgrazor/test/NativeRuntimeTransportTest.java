@@ -11,7 +11,7 @@ import java.nio.charset.StandardCharsets;
  */
 public final class NativeRuntimeTransportTest {
     // Wire constants mirror runtime_transport.h / NativeRuntimeTransport.
-    private static final int MAGIC_SNAPSHOT = 0x53524750, MAGIC_EVENTS = 0x45524750, VERSION = 31;
+    private static final int MAGIC_SNAPSHOT = 0x53524750, MAGIC_EVENTS = 0x45524750, VERSION = 32;
     private static final int OFF_BOOLS = 32, OFF_INTS = 80, OFF_DOUBLES = 120, OFF_PULSES = 136, OFF_STRINGS = 160;
     private static final int EVENT_HEADER = 32;
 
@@ -98,9 +98,10 @@ public final class NativeRuntimeTransportTest {
         ByteBuffer snap = ByteBuffer.wrap(fake.lastSnapshot).order(ByteOrder.LITTLE_ENDIAN);
         require(snap.getInt(0) == MAGIC_SNAPSHOT && snap.getInt(4) == VERSION && snap.getInt(8) == fake.lastSnapshot.length);
         require(snap.get(OFF_BOOLS + 3) == 0);         // active default false
-        require(snap.get(OFF_BOOLS + 40) == 0);        // gymRepeatEnabled slot 40 (frame v31, 42 bools)
-        require(snap.get(OFF_BOOLS + 41) == 0);        // raidPremiumCatch slot 41 (frame v31, 42 bools)
-        for (int i = OFF_BOOLS + 42; i < OFF_INTS; i++) require(snap.get(i) == 0);  // 6 zero padding bytes after 42 bools
+        require(snap.get(OFF_BOOLS + 40) == 0);        // gymRepeatEnabled slot 40
+        require(snap.get(OFF_BOOLS + 41) == 0);        // raidPremiumCatch slot 41
+        require(snap.get(OFF_BOOLS + 42) == 0);        // rareCandyRunning slot 42 (frame v32, 43 bools)
+        for (int i = OFF_BOOLS + 43; i < OFF_INTS; i++) require(snap.get(i) == 0);  // 5 zero padding bytes after 43 bools
         require(snap.getInt(OFF_INTS) == 0);           // battleOptions default 0
         require(Double.isNaN(snap.getDouble(OFF_DOUBLES)));         // latitude NaN -> null coord
         require(Double.isNaN(snap.getDouble(OFF_DOUBLES + 8)));     // longitude NaN
@@ -157,6 +158,8 @@ public final class NativeRuntimeTransportTest {
         at += 4 + "U2|1|Player42".length(); // Conceal username slot 30.
         require(readString(snap, at).equals("B1|1"));
         at += 4 + "B1|1".length(); // Bulk transfer slot 31.
+        int rareTargetOffset = at;
+        require(readString(snap, at).isEmpty()); at += 4; // Rare Candy target slot 32 is empty while stopped.
         require(at == fake.lastSnapshot.length);
 
         // The new setting must reach native as true, then clear on the following snapshot.
@@ -172,6 +175,18 @@ public final class NativeRuntimeTransportTest {
         Control.raidPremium = false;
         t.tick();
         require(fake.lastSnapshot[OFF_BOOLS + 41] == 0);
+        Control.rareCandyRunning = true;
+        Control.rareCandyTarget = "RC1|7|40.000000000|-73.000000000|stop-abc";
+        t.tick();
+        require(fake.lastSnapshot[OFF_BOOLS + 42] == 1);
+        snap = ByteBuffer.wrap(fake.lastSnapshot).order(ByteOrder.LITTLE_ENDIAN);
+        require(readString(snap, rareTargetOffset).equals(Control.rareCandyTarget));
+        Control.rareCandyRunning = false;
+        Control.rareCandyTarget = "";
+        t.tick();
+        require(fake.lastSnapshot[OFF_BOOLS + 42] == 0);
+        snap = ByteBuffer.wrap(fake.lastSnapshot).order(ByteOrder.LITTLE_ENDIAN);
+        require(readString(snap, rareTargetOffset).isEmpty());
 
         // 3. A valid event batch dispatches to Control exactly once (no replay on the next tick).
         fake.nextEvents = new FrameBuilder()
@@ -288,8 +303,17 @@ public final class NativeRuntimeTransportTest {
         Control.badBerry = "\uD800";  // lone high surrogate -> malformed UTF-16
         t.tick();
         require(t.isStopped() && Control.lastDiagnostic.equals("native-transport-error"));
-
         require(Control.lastDiagnosticDetail.contains("stage=snapshot") && Control.lastDiagnosticDetail.contains("method=effectiveBerryPriority"));
+
+        // Rare Candy action 61 preserves the exact generation and rejects statuses outside 0..10.
+        fake = new Fake(); t = fresh(fake);
+        fake.nextEvents = new FrameBuilder().event(61, new long[]{9007199254740991L, 1, 2}, new String[0]).build();
+        t.tick();
+        require(Control.rareCandyResultGeneration == 9007199254740991L
+            && Control.rareCandyResultSuccess && Control.rareCandyResultStatus == 2 && !t.isStopped());
+        requireFault(61, new long[]{1, 1, 11}, new String[0]);
+        requireFault(61, new long[]{-1, 1, 2}, new String[0]);
+
         fake=new Fake(); t=fresh(fake);Control.throwMutation=true;
         fake.nextEvents=new FrameBuilder().event(0,new long[0],new String[]{"id-secret","name-secret"}).build();
         t.tick();

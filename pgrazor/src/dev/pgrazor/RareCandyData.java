@@ -37,9 +37,16 @@ public final class RareCandyData {
         public final String rewardText;
         public final int candyAmount;
         public final long fetchedAt;
+        /** FortId when the feed supplies one; empty means coordinate verification is required. */
+        public final String fortId;
 
         public Entry(String stopName, double lat, double lng, String task, String rewardText,
                      int candyAmount, long fetchedAt) {
+            this(stopName, lat, lng, task, rewardText, candyAmount, fetchedAt, "");
+        }
+
+        public Entry(String stopName, double lat, double lng, String task, String rewardText,
+                     int candyAmount, long fetchedAt, String fortId) {
             this.stopName = stopName;
             this.lat = lat;
             this.lng = lng;
@@ -47,6 +54,7 @@ public final class RareCandyData {
             this.rewardText = rewardText;
             this.candyAmount = candyAmount;
             this.fetchedAt = fetchedAt;
+            this.fortId = fortId == null ? "" : clean(fortId, 256);
         }
     }
 
@@ -115,7 +123,10 @@ public final class RareCandyData {
         catch (NumberFormatException ignored) { }
         if (amount <= 0) amount = 1;
 
-        return new Entry(name, lat, lng, task, rewardText, amount, fetchedAt);
+        // Some feed deployments include a stable PokéStop id. Keep it when present, but do not
+        // require it: the native targeted-spin path also supports verified coordinate matching.
+        String fortId = clean(q.optString("fort_id", q.optString("pokestop_id", q.optString("stop_id", ""))), 256);
+        return new Entry(name, lat, lng, task, rewardText, amount, fetchedAt, fortId);
     }
 
     private static String clean(String s, int maxLen) {

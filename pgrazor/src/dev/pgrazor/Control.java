@@ -48,6 +48,8 @@ public final class Control {
         AutoMax.reset();
         AutoGym.reset();
         StampRally.reset();
+        rareCandy.stop();
+        RareCandy.resetRuntime();
         GiftBatchSettings.reset();Friends.reset();Trade.reset();AccountSwitcher.reset();
         EzDailies.reset();
         gameRoutes.stop("Account switch"); gameRoutesPlanning=false; gameRoutes.setPlanning(false); autoWalkPlanning=false;
@@ -91,6 +93,173 @@ public final class Control {
     /** True while the game is up and usable; the Nearby overlay shows (and keeps feeds running) only then. */
     static boolean nearbyLive(){return hostLive();}
     public static final MotionEngine engine = new MotionEngine();
+
+    // Rare Candy has its own runtime controller. The backend is deliberately narrow: movement and a
+    // single typed native-target channel. It never enables the singleton VGP/Autopilot controller.
+    /** One immutable host->native target snapshot; never assemble a frame from separate volatile fields. */
+    private static final class RareCandyNativeTarget {
+        final boolean active;
+        final long generation;
+        final double lat, lon;
+        final String fortId;
+        RareCandyNativeTarget(boolean active, long generation, double lat, double lon, String fortId) {
+            this.active = active;
+            this.generation = generation;
+            this.lat = lat;
+            this.lon = lon;
+            this.fortId = fortId == null ? "" : fortId;
+        }
+        String wire() {
+            if (!active) return "";
+            return String.format(Locale.US, "RC1|%d|%.9f|%.9f|%s", generation, lat, lon, fortId);
+        }
+    }
+    private static volatile RareCandyNativeTarget rareCandyNativeTarget =
+        new RareCandyNativeTarget(false, 0, 0, 0, "");
+    private static boolean rareCandyListenerRegistered;
+    private static boolean rareCandyMovement;
+    private static final RareCandyController rareCandy = new RareCandyController(new RareCandyController.Backend() {
+        public boolean canTravel() { return hostLive() && canEnable(); }
+        public double latitude() { return engine.latitude; }
+        public double longitude() { return engine.longitude; }
+        public boolean walking() { return engine.walking; }
+        public void walkTo(double lat, double lon) {
+            rareCandyMovement = true;
+            try { Control.walkTo(lat, lon); } finally { rareCandyMovement = false; }
+        }
+        public void teleport(double lat, double lon) {
+            rareCandyMovement = true;
+            try { Control.teleport(lat, lon); } finally { rareCandyMovement = false; }
+        }
+        public void stopTravel() { engine.stop(); saveState(); }
+        public void stopAutopilot() { stopConflictingAutomation(); }
+        public void setNativeTarget(String fortId, double lat, double lon, boolean active, long generation) {
+            String id = fortId == null ? "" : fortId;
+            if (active) {
+                if (generation <= 0 || !Double.isFinite(lat) || !Double.isFinite(lon)
+                    || lat < -90 || lat > 90 || lon < -180 || lon > 180
+                    || id.length() > 256 || id.indexOf('|') >= 0 || id.indexOf('\n') >= 0
+                    || id.indexOf('\r') >= 0 || id.indexOf('\t') >= 0)
+                    throw new IllegalArgumentException("Invalid Rare Candy native target");
+                for (int i = 0; i < id.length(); i++) {
+                    char c = id.charAt(i);
+                    if (c < 0x20 || c == 0x7f) throw new IllegalArgumentException("Invalid Rare Candy FortId");
+                }
+            }
+            // The single volatile write publishes FortId, coordinates, active state and generation
+            // atomically to the transport daemon.
+            rareCandyNativeTarget = new RareCandyNativeTarget(active, generation, lat, lon, id);
+        }
+    });
+
+    /** True for the whole farm session, including travel between stops (not only while a spin is armed). */
+    public static boolean rareCandyRunning() { return rareCandy.running() && RareCandy.enabled(); }
+    public static boolean rareCandyEnabled() { return RareCandy.enabled(); }
+    public static String rareCandyStatus() { return rareCandy.status(); }
+    public static RareCandyController.Phase rareCandyPhase() { return rareCandy.phase(); }
+    public static RareCandyController.Travel rareCandyTravel() { return rareCandy.travel(); }
+    public static boolean rareCandyLoop() { return rareCandy.loop(); }
+    public static int rareCandySortMode() { return rareCandy.sortMode(); }
+    public static RareCandyData.Entry rareCandyCurrent() { return rareCandy.current(); }
+    public static List<RareCandyData.Entry> rareCandyQuests() { return rareCandy.quests(); }
+    public static RareCandyData.Entry rareCandyNextQuest() { return rareCandy.nextQuest(); }
+    public static int rareCandyCompletedCount() { return rareCandy.completedCount(); }
+    public static void rareCandySetTravel(RareCandyController.Travel value) { rareCandy.setTravel(value); }
+    public static void rareCandySetLoop(boolean value) { rareCandy.setLoop(value); }
+    public static void rareCandyCycleSort() { rareCandy.setSortMode(rareCandy.nextSortMode()); }
+    public static boolean rareCandySkip() { return rareCandy.skip(); }
+    public static void rareCandyRestart() { rareCandy.restart(); }
+    public static void startRareCandy() {
+        RareCandyData.Snapshot snapshot = RareCandy.snapshot();
+        if (snapshot != null) rareCandy.updateSnapshot(snapshot);
+        rareCandy.start();
+    }
+    public static void startRareCandy(RareCandyController.Travel travel, boolean teleportConfirmed) {
+        RareCandyData.Snapshot snapshot = RareCandy.snapshot();
+        if (snapshot != null) rareCandy.updateSnapshot(snapshot);
+        rareCandy.start(travel, teleportConfirmed);
+    }
+    public static void startRareCandyAt(RareCandyData.Entry entry, RareCandyController.Travel travel, boolean teleportConfirmed) {
+        RareCandyData.Snapshot snapshot = RareCandy.snapshot();
+        if (snapshot != null) rareCandy.updateSnapshot(snapshot);
+        rareCandy.startAt(entry, travel, teleportConfirmed);
+    }
+    public static void stopRareCandy() { rareCandy.stop(); }
+
+    /** Synchronizes the preference without treating a saved/idle preference as an active farm. */
+    public static void onRareCandyPreferenceChanged(boolean on) {
+        rareCandy.setEnabled(on);
+        // Start performs the actual ownership handoff. Restoring or toggling the preference while
+        // idle must not revoke VGP; an already-running farm still revokes conflicting automation.
+        if (on && rareCandy.running()) stopConflictingAutomation();
+    }
+
+    /** Stops the original Autopilot and other map automation before a spin-only farm takes ownership. */
+    private static void manualTravelStarted() {
+        if (rareCandyRunning() && !rareCandyMovement) stopRareCandy();
+    }
+
+    private static void stopConflictingAutomation() {
+        setVgpEnabled(false);
+        gameRoutes.stop("Rare Candy farm owns travel");
+        gameRoutesPlanning = false;
+        gameRoutes.setPlanning(false);
+        OneShotAutomation.reset();
+        AutoRaid.reset();
+        AutoRocket.reset();
+        AutoMax.reset();
+        AutoGym.reset();
+        StampRally.reset();
+    }
+
+    private static void ensureRareCandyListener() {
+        if (rareCandyListenerRegistered) return;
+        rareCandyListenerRegistered = true;
+        RareCandy.addListener(() -> {
+            RareCandyData.Snapshot snapshot = RareCandy.snapshot();
+            if (snapshot != null) rareCandy.updateSnapshot(snapshot);
+        });
+    }
+
+    /** Host heartbeat: advance movement/spin state and schedule the next background quest fetch. */
+    public static void tickRareCandy() {
+        ensureRareCandyListener();
+        if (rareCandy.enabled() != RareCandy.enabled()) onRareCandyPreferenceChanged(RareCandy.enabled());
+        rareCandy.tick();
+        RareCandy.tick();
+    }
+
+    /** Typed host -> native target. Empty means no target; malformed/stale native input fails closed. */
+    public static String rareCandyTarget() {
+        RareCandyNativeTarget target = rareCandyNativeTarget;
+        if (target == null || !target.active || !rareCandyRunning() || !hostLive() || !canEnable()) return "";
+        String wire = target.wire();
+        // Do not publish a frame if the controller changed the target while it was being formatted.
+        // The native side also checks generation, so a stale frame can never authorize a spin.
+        if (rareCandyNativeTarget != target || !rareCandyRunning() || !hostLive() || !canEnable()) return "";
+        return wire;
+    }
+
+    /** Typed native -> Java result. The controller rejects a generation that is no longer current. */
+    public static void rareCandyResult(long generation, boolean success, int status) {
+        String value;
+        switch (status) {
+            case 0: value = "waiting"; break;
+            case 1: value = "spinning"; break;
+            case 2: value = "spun"; break;
+            case 3: value = "spin-failed"; break;
+            case 4: value = "rejected"; break;
+            case 5: value = "timeout"; break;
+            case 6: value = "target-not-found"; break;
+            case 7: value = "error"; break;
+            case 8: value = "off"; break;
+            case 9: value = "target-ambiguous"; break;
+            case 10: value = "target-mismatch"; break;
+            default: return;
+        }
+        rareCandy.nativeEvent(value, generation, success, null);
+    }
+
     private static final GameRoutesController gameRoutes = new GameRoutesController(
         engine, SystemClock::elapsedRealtime, System::currentTimeMillis, Control::mateoEnabled);
     private static volatile boolean gameRoutesPlanning;
@@ -114,6 +283,7 @@ public final class Control {
     public static void gameRoutesAction(String value) { gameRoutes.acceptAction(value); }
     public static void startGameRoutes(int count) {
         if(!hostLive()||!canEnable())throw new IllegalArgumentException("Location adapter is not ready");
+        manualTravelStarted();
         gameRoutes.start(count); saveState();
     }
     public static void stopGameRoutes() { gameRoutes.stop("Stopped"); saveState(); }
@@ -270,7 +440,12 @@ public final class Control {
      * guard is armed and a cooldown is live is refused with a visible reason; turning it off
      * clears any guard reason.
      */
-    public static void setVgpEnabled(boolean value){vgp.setEnabled(value);}
+    public static void setVgpEnabled(boolean value){
+        // Rare Candy and the singleton Autopilot are mutually exclusive. In particular, enabling
+        // Rare Candy can never leave the original catching/spinning lanes running in the background.
+        if(value && rareCandyRunning()){vgp.setEnabled(false);event("vgp-rare-candy-conflict","Autopilot off while Rare Candy farm is running");return;}
+        vgp.setEnabled(value);
+    }
     /**
      * Arms or disarms the optional cooldown safety. Arming it while VGP is already active and a
      * cooldown is live switches VGP off immediately; disarming clears any lingering guard reason.
@@ -303,7 +478,7 @@ public final class Control {
     // An auto off trigger stops VGP+ only once every lane the user has on is held (a catch limit keeps spinning,
     // and Power Spots, which no trigger holds, keep collecting).
     private static boolean vgpTriggerHoldsAll(){int held=SmartCatchSettings.vgpHeldLanes();return held!=0&&(vgpOptions&VGP_LANES&~held)==0;}
-    public static boolean vgpAllowed(){if(!locationKnown())return false;guardVgpCooldown();return vgpEnabled&&vgpReady&&itemAccessAllowed()&&!ShundoSniper.active()&&!AutoRaid.running()&&!AutoRocket.pausesVgp()&&!AutoMax.pausesVgp()&&!AutoGym.pausesVgp()&&!StampRally.pausesVgp()&&!vgpTriggerHoldsAll();}  // Shiny Sniper pauses VGP+; walking Auto Rocket and Auto Max run it between stops; the VGP+ auto off trigger holds it off
+    public static boolean vgpAllowed(){if(!locationKnown())return false;guardVgpCooldown();return !rareCandyRunning()&&vgpEnabled&&vgpReady&&itemAccessAllowed()&&!ShundoSniper.active()&&!AutoRaid.running()&&!AutoRocket.pausesVgp()&&!AutoMax.pausesVgp()&&!AutoGym.pausesVgp()&&!StampRally.pausesVgp()&&!vgpTriggerHoldsAll();}  // Shiny Sniper pauses VGP+; walking Auto Rocket and Auto Max run it between stops; the VGP+ auto off trigger holds it off
     public static void vgpResult(String action,boolean success){vgp.result(action,success);}
     private static volatile boolean autoIncubate, incubateLongest, incubatorReady;
     private static volatile String incubatorStatus="Waiting for incubation support";
@@ -508,7 +683,7 @@ public final class Control {
     public static String quickSpinStatus() { return quickSpinStatus; }
     public static void setQuickSpinEnabled(boolean value) { quickSpinEnabled=value; saveSettings(); event("quick-spin-setting",value?"ON":"OFF"); }
     public static void setQuickSpinReady(boolean value,String status) { quickSpinReady=value; quickSpinStatus=status; }
-    public static boolean quickSpinAllowed() { return quickSpinEnabled && quickSpinReady && quickSummaryReady() && hostLive() && !StampRally.running(); }  // a Stamp Rally never spins the stamp PokéStop
+    public static boolean quickSpinAllowed() { return quickSpinEnabled && quickSpinReady && quickSummaryReady() && hostLive() && !StampRally.running() && !rareCandyRunning(); }  // a Stamp Rally never spins the stamp PokéStop
     private static volatile boolean cameraSteeringConfigured;
     private static final CameraHeadingState cameraHeading = new CameraHeadingState();
     private static final Handler main = new Handler(Looper.getMainLooper());
@@ -1352,12 +1527,14 @@ public final class Control {
         synchronized(stateLock) { StampRally.travel(session,travel,latitude,longitude); }
     }
     public static void teleport(double latitude, double longitude) {
+        manualTravelStarted();
         gameRoutes.stop("Destination changed");
         engine.position(latitude, longitude); engine.stop();
         engine.enabled = foreground && canEnable();
         saveState();
     }
     public static void walkTo(double latitude, double longitude) {
+        manualTravelStarted();
         gameRoutes.stop("Manual walking started");
         engine.walkTo(latitude, longitude);
         if (!foreground || !canEnable()) engine.pause();
@@ -1366,6 +1543,7 @@ public final class Control {
     public static void walkRoute(double[][] waypoints) { walkRoute(waypoints, false); }
     /** As {@link #walkRoute(double[][])}, but a looping route repeats from its first stop; same lifecycle/save/readiness. */
     public static void walkRoute(double[][] waypoints, boolean loop) {
+        manualTravelStarted();
         gameRoutes.stop("Another route started");
         engine.walkRoute(waypoints, loop);
         if (!foreground || !canEnable()) engine.pause();
@@ -1373,6 +1551,7 @@ public final class Control {
     }
     public static void startAutoWalk(double[][] waypoints,boolean loop) {
         if(!foreground||!canEnable())throw new IllegalArgumentException("Location adapter is not ready");
+        manualTravelStarted();
         gameRoutes.stop("Autowalk started");
         engine.walkRoute(waypoints,loop);saveState();
         event("autowalk-started","stops="+waypoints.length+" loop="+loop+" speed="+engine.speedKmh);
@@ -1393,6 +1572,8 @@ public final class Control {
         AutoMax.reset();
         AutoGym.reset();
         StampRally.reset();
+        rareCandy.stop();
+        RareCandy.resetRuntime();
         GiftBatchSettings.reset();Friends.reset();Trade.reset();AccountSwitcher.reset();
         EzDailies.reset();
         foreground = false; autoWalkPlanning=false;mapPoiOpen=false;mapPoiLeaseAt=0;mapPoiSnapshot="";mapPoiAt=0; mapTapEpoch++; invalidateQuickBallOutcome(); cameraSampleRequest.set(false); invalidateCameraHeading("App backgrounded");
@@ -1528,6 +1709,13 @@ public final class Control {
     }
     /** Idle motion shares the same location integrator and never owns an active route. */
     public static void stepMotion(double seconds,boolean joystickHeld){
+        if(rareCandyRunning()){
+            // Spin-only ownership: no other automation tick may catch, spin or claim a reward while
+            // the farm is travelling or waiting at a quest stop.
+            engine.setIdleWalkingAllowed(false);
+            engine.step(seconds);
+            return;
+        }
         OneShotAutomation.tick(joystickHeld);
         AutoRaid.tick(joystickHeld);
         AutoRocket.tick(joystickHeld);
@@ -1752,6 +1940,9 @@ public final class Control {
                 event("settings-defaults","No saved settings for this account profile yet");
             } catch(IOException | RuntimeException error) { event("settings-load-error",error.toString()); }
             finally { StrictMode.setThreadPolicy(policy); }
+            // Preferences may have changed underneath a running farm (profile reload/import).
+            // Synchronize the controller immediately instead of waiting for the next Pad heartbeat.
+            onRareCandyPreferenceChanged(RareCandy.enabled());
         }
     }
     private static int boundedSetting(Properties p,String key,int max) {

@@ -14,30 +14,13 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
-import java.util.List;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-
-/**
- * Rare Candy quest list dialog. Shows a feature toggle and a scrollable list of Rare Candy
- * field research quests fetched from nycpokemap.com. Auto-refreshes every 60 seconds while
- * the dialog is open and the feature is enabled.
- *
- * <p>Networking runs on a single background {@link ExecutorService}; parsing happens off
- * the main thread inside the client. A request generation counter rejects any response that
- * arrives after the dialog closes or the feature is toggled off, so stale data never lands.
- * All timers, the client and the executor are torn down on dismiss via {@link DialogLifecycle}.
- */
+/** Quest list and farm controls. Fetching is owned by {@link RareCandy}, not by this dialog. */
 public final class RareCandyDialog {
     private RareCandyDialog() {}
 
-    private static final long REFRESH_MS = RareCandyData.REFRESH_SECONDS * 1000L;
-
-    /** Entry point wired by the settings panel or automation hub. */
     public static void show(Activity activity) {
         if (activity == null || activity.isFinishing() || activity.isDestroyed()) return;
         Context ui = Theme.wrap(activity);
-
         State state = new State();
         state.activity = activity;
 
@@ -46,35 +29,64 @@ public final class RareCandyDialog {
         int pad = Theme.dp(ui, 16);
         body.setPadding(pad, pad, pad, pad);
 
-        // Feature toggle
         state.toggle = new CheckBox(ui);
         state.toggle.setText("Enable Rare Candy farm");
         state.toggle.setChecked(RareCandy.enabled());
         body.addView(state.toggle);
 
         TextView help = new TextView(ui);
-        help.setText("Fetches Rare Candy quests from nycpokemap.com and refreshes every 60 seconds.\n"
-            + "Tap a quest to walk or teleport to that PokéStop.");
+        help.setText("Walk is the default. At each quest stop the farm spins only that PokéStop; "
+            + "it never catches or spins a nearby alternative. Teleport requires confirmation.\n"
+            + "Quests refresh every 60 seconds, including while this dialog is closed.");
         help.setTextSize(12);
         help.setTextColor(Theme.muted());
         help.setPadding(0, 0, 0, Theme.dp(ui, 12));
         body.addView(help);
 
-        // Status line
+        LinearLayout controls = new LinearLayout(ui);
+        controls.setOrientation(LinearLayout.HORIZONTAL);
+        state.startStop = button(ui, "Start");
+        state.startStop.setOnClickListener(v -> startStop(state));
+        controls.addView(state.startStop, new LinearLayout.LayoutParams(0, Theme.dp(ui, 48), 1f));
+        state.travel = button(ui, travelLabel());
+        state.travel.setOnClickListener(v -> {
+            if (Control.rareCandyRunning()) { toast(activity, "Stop the farm before changing travel."); return; }
+            Control.rareCandySetTravel(Control.rareCandyTravel() == RareCandyController.Travel.WALK
+                ? RareCandyController.Travel.TELEPORT : RareCandyController.Travel.WALK);
+            refresh(state);
+        });
+        controls.addView(state.travel, new LinearLayout.LayoutParams(0, Theme.dp(ui, 48), 1f));
+        state.sort = button(ui, sortLabel());
+        state.sort.setOnClickListener(v -> { Control.rareCandyCycleSort(); refresh(state); });
+        controls.addView(state.sort, new LinearLayout.LayoutParams(0, Theme.dp(ui, 48), 1f));
+        body.addView(controls);
+
+        state.loop = new CheckBox(ui);
+        state.loop.setText("Repeat the loaded quest list");
+        state.loop.setChecked(Control.rareCandyLoop());
+        state.loop.setOnCheckedChangeListener((button, checked) -> {
+            if (checked != Control.rareCandyLoop()) Control.rareCandySetLoop(checked);
+        });
+        body.addView(state.loop);
+
         state.status = new TextView(ui);
         state.status.setTextSize(12);
         state.status.setTextColor(Theme.muted());
         state.status.setPadding(0, 0, 0, Theme.dp(ui, 8));
         body.addView(state.status);
 
-        // Quest list container
+        state.farmStatus = new TextView(ui);
+        state.farmStatus.setTextSize(13);
+        state.farmStatus.setTextColor(Theme.accent());
+        state.farmStatus.setPadding(0, 0, 0, Theme.dp(ui, 12));
+        body.addView(state.farmStatus);
+
         state.questList = new LinearLayout(ui);
         state.questList.setOrientation(LinearLayout.VERTICAL);
         body.addView(state.questList);
 
         ScrollView scroll = new ScrollView(ui);
         scroll.addView(body);
-
         AlertDialog dialog = Theme.builder(ui)
             .setTitle("Rare Candy Farm")
             .setView(scroll)
@@ -82,134 +94,151 @@ public final class RareCandyDialog {
             .create();
         state.dialog = dialog;
 
-        // Toggle handler
         state.toggle.setOnCheckedChangeListener((button, on) -> {
-            RareCandy.setEnabled(on);
-            if (on) {
-                state.epoch++;
-                fetchNow(state);
-            } else {
-                state.epoch++;
-                state.snapshot = null;
-                rebuildList(state);
+            if (on != RareCandy.enabled()) {
+                RareCandy.setEnabled(on);
+                if (on) RareCandy.refreshNow();
             }
+            refresh(state);
         });
 
         dialog.setOnShowListener(d -> {
             Theme.style(body);
             Theme.chrome(dialog);
             Theme.card(dialog);
-            startPolling(state);
-            if (RareCandy.enabled()) fetchNow(state);
+            RareCandy.addListener(state.listener);
+            refresh(state);
+            state.handler.post(state.poll);
         });
-
         DialogLifecycle.bind(activity, dialog, () -> cleanup(state));
-
         dialog.show();
     }
 
-    /** Mutable dialog state; avoids closure issues with lambda captures. */
+    private static String travelLabel() {
+        return Control.rareCandyTravel() == RareCandyController.Travel.WALK ? "Travel: Walk" : "Travel: Teleport";
+    }
+
+    private static String sortLabel() {
+        switch (Control.rareCandySortMode()) {
+            case RareCandyController.SORT_CANDY: return "Sort: Candy";
+            case RareCandyController.SORT_NAME: return "Sort: Name";
+            default: return "Sort: Nearest";
+        }
+    }
+
+    private static Button button(Context ui, String label) {
+        Button button = new Button(ui);
+        button.setText(label);
+        button.setAllCaps(false);
+        return button;
+    }
+
+    private static void startStop(State state) {
+        Activity activity = state.activity;
+        if (activity == null || activity.isFinishing() || activity.isDestroyed()) return;
+        if (Control.rareCandyRunning()) {
+            Control.stopRareCandy();
+            refresh(state);
+            return;
+        }
+        if (!RareCandy.enabled()) { toast(activity, "Enable Rare Candy farm first."); return; }
+        if (Control.rareCandyTravel() == RareCandyController.Travel.WALK) {
+            Control.startRareCandy();
+            refresh(state);
+            return;
+        }
+        RareCandyData.Snapshot snapshot = RareCandy.snapshot();
+        if (snapshot == null || snapshot.entries.isEmpty()) {
+            toast(activity, "Load a quest before choosing teleport.");
+            return;
+        }
+        // Use the same ordered, uncompleted quest that Start(WALK) would select. Confirming the
+        // first raw feed row could otherwise teleport somewhere different from the farm's order.
+        RareCandyData.Entry first = Control.rareCandyNextQuest();
+        if (first == null) {
+            toast(activity, "No uncompleted quest is ready to start.");
+            return;
+        }
+        TeleportDialog.confirm(activity, first.lat, first.lng, (lat, lon) -> {
+            Control.startRareCandyAt(first, RareCandyController.Travel.TELEPORT, true);
+            refresh(state);
+            return true;
+        });
+    }
+
     private static final class State {
         Activity activity;
         AlertDialog dialog;
-        CheckBox toggle;
-        TextView status;
+        CheckBox toggle, loop;
+        Button startStop, travel, sort;
+        TextView status, farmStatus;
         LinearLayout questList;
-        RareCandyClient client = new RareCandyClient();
-        Handler handler = new Handler(Looper.getMainLooper());
-        ExecutorService executor = Executors.newSingleThreadExecutor(task -> {
-            Thread t = new Thread(task, "rare-candy-fetch");
-            t.setDaemon(true);
-            return t;
-        });
-        long epoch;
-        volatile RareCandyData.Snapshot snapshot;
-        volatile boolean closed;
-    }
-
-    private static void startPolling(State state) {
-        Runnable poll = new Runnable() {
-            @Override public void run() {
-                if (state.closed || !state.dialog.isShowing()) return;
-                if (RareCandy.enabled()) fetchNow(state);
-                state.handler.postDelayed(this, REFRESH_MS);
+        final Handler handler = new Handler(Looper.getMainLooper());
+        final RareCandy.Listener listener = () -> handler.post(() -> { if (!closed) refresh(this); });
+        RareCandyData.Snapshot shownSnapshot;
+        String shownError = "";
+        boolean closed;
+        final Runnable poll = new Runnable() {
+            public void run() {
+                if (closed || dialog == null || !dialog.isShowing()) return;
+                refresh(State.this);
+                handler.postDelayed(this, 500);
             }
         };
-        state.handler.post(poll);
     }
 
-    private static void fetchNow(State state) {
-        if (state.closed || !RareCandy.enabled()) return;
-        long fetchEpoch = ++state.epoch;
-        state.status.setText("Loading quests...");
-        state.status.setTextColor(Theme.muted());
-        state.executor.execute(() -> {
-            try {
-                RareCandyData.Snapshot result = state.client.fetch();
-                if (state.closed || fetchEpoch != state.epoch) return;
-                state.snapshot = result;
-                state.handler.post(() -> {
-                    if (!state.closed && state.dialog.isShowing()) rebuildList(state);
-                });
-            } catch (RareCandyClient.QuestException qe) {
-                if (state.closed || fetchEpoch != state.epoch) return;
-                state.handler.post(() -> {
-                    if (state.closed || !state.dialog.isShowing()) return;
-                    state.status.setText("Could not load quests: " + qe.getMessage());
-                    state.status.setTextColor(Theme.muted());
-                });
-            } catch (Exception e) {
-                if (state.closed || fetchEpoch != state.epoch) return;
-                state.handler.post(() -> {
-                    if (state.closed || !state.dialog.isShowing()) return;
-                    state.status.setText("Could not load quests. Retrying in 60 s.");
-                    state.status.setTextColor(Theme.muted());
-                });
-            }
-        });
-    }
+    private static void refresh(State state) {
+        if (state.closed || state.dialog == null) return;
+        boolean enabled = RareCandy.enabled();
+        state.toggle.setChecked(enabled);
+        state.startStop.setText(Control.rareCandyRunning() ? "Stop" : "Start");
+        state.travel.setText(travelLabel());
+        state.sort.setText(sortLabel());
+        state.loop.setChecked(Control.rareCandyLoop());
+        state.farmStatus.setText(Control.rareCandyStatus());
 
-    private static void rebuildList(State state) {
-        Context ui = state.questList.getContext();
-        state.questList.removeAllViews();
-
-        if (!RareCandy.enabled()) {
+        RareCandyData.Snapshot snapshot = RareCandy.snapshot();
+        String error = RareCandy.error();
+        if (!enabled) {
             state.status.setText("Rare Candy farm is off.");
             state.status.setTextColor(Theme.muted());
-            return;
-        }
-
-        RareCandyData.Snapshot snap = state.snapshot;
-        if (snap == null) {
+        } else if (snapshot == null && RareCandy.fetching()) {
             state.status.setText("Loading quests...");
             state.status.setTextColor(Theme.muted());
-            return;
-        }
-
-        if (snap.entries.isEmpty()) {
-            state.status.setText("No Rare Candy quests available right now.");
+        } else if (snapshot == null && !error.isEmpty()) {
+            state.status.setText(error + " Retrying in 60 s.");
             state.status.setTextColor(Theme.muted());
-            return;
+        } else if (snapshot == null) {
+            state.status.setText("Loading quests...");
+            state.status.setTextColor(Theme.muted());
+        } else {
+            long ageSec = Math.max(0, (System.currentTimeMillis() - snapshot.fetchedAt) / 1000);
+            String age = ageSec < 60 ? ageSec + "s ago" : (ageSec / 60) + "m ago";
+            state.status.setText(snapshot.entries.size() + " quest" + (snapshot.entries.size() == 1 ? "" : "s")
+                + " · Updated " + age + (error.isEmpty() ? "" : " · " + error));
+            state.status.setTextColor(Theme.muted());
         }
+        if (snapshot != state.shownSnapshot || !error.equals(state.shownError) || !enabled) {
+            state.shownSnapshot = snapshot;
+            state.shownError = error;
+            rebuildList(state, snapshot, enabled);
+        }
+    }
 
-        long now = System.currentTimeMillis();
-        long ageSec = (now - snap.fetchedAt) / 1000;
-        String ageText = ageSec < 60 ? ageSec + "s ago" : (ageSec / 60) + "m ago";
-        state.status.setText(snap.entries.size() + " quest" + (snap.entries.size() != 1 ? "s" : "")
-            + " · Updated " + ageText);
-        state.status.setTextColor(Theme.muted());
-
-        double currentLat = Control.currentLatitude();
-        double currentLon = Control.currentLongitude();
-        boolean hasLocation = Double.isFinite(currentLat) && Double.isFinite(currentLon);
-
-        for (RareCandyData.Entry entry : snap.entries) {
-            addQuestRow(ui, state, entry, currentLat, currentLon, hasLocation);
+    private static void rebuildList(State state, RareCandyData.Snapshot snapshot, boolean enabled) {
+        Context ui = state.questList.getContext();
+        state.questList.removeAllViews();
+        if (!enabled) return;
+        if (snapshot == null || snapshot.entries.isEmpty()) return;
+        double lat = Control.currentLatitude(), lon = Control.currentLongitude();
+        boolean located = Double.isFinite(lat) && Double.isFinite(lon);
+        for (RareCandyData.Entry entry : snapshot.entries) {
+            addQuestRow(ui, state, entry, lat, lon, located);
         }
     }
 
     private static void addQuestRow(Context ui, State state, RareCandyData.Entry entry,
-                                     double currentLat, double currentLon, boolean hasLocation) {
+                                    double currentLat, double currentLon, boolean hasLocation) {
         LinearLayout row = new LinearLayout(ui);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
@@ -218,7 +247,6 @@ public final class RareCandyDialog {
         row.setClickable(true);
         row.setFocusable(true);
 
-        // Left: candy icon label (×N)
         TextView candyBadge = new TextView(ui);
         candyBadge.setText("×" + entry.candyAmount);
         candyBadge.setTextSize(16);
@@ -228,11 +256,9 @@ public final class RareCandyDialog {
         candyBadge.setMinimumWidth(Theme.dp(ui, 40));
         row.addView(candyBadge);
 
-        // Center: the task is the primary instruction; the stop and distance are secondary details.
         LinearLayout texts = new LinearLayout(ui);
         texts.setOrientation(LinearLayout.VERTICAL);
         texts.setPadding(0, 0, Theme.dp(ui, 4), 0);
-
         TextView taskView = new TextView(ui);
         taskView.setText(taskText(entry));
         taskView.setTextSize(Theme.TYPE_BODY);
@@ -241,7 +267,6 @@ public final class RareCandyDialog {
         taskView.setMaxLines(3);
         taskView.setEllipsize(android.text.TextUtils.TruncateAt.END);
         texts.addView(taskView);
-
         TextView nameView = new TextView(ui);
         nameView.setText(entry.stopName.isEmpty() ? "Unknown PokéStop" : entry.stopName);
         nameView.setTextSize(Theme.TYPE_MICRO);
@@ -250,30 +275,21 @@ public final class RareCandyDialog {
         nameView.setMaxLines(1);
         nameView.setEllipsize(android.text.TextUtils.TruncateAt.END);
         texts.addView(nameView);
-
         if (hasLocation) {
-            double distKm = RareCandyData.distanceKm(currentLat, currentLon, entry.lat, entry.lng);
             TextView distView = new TextView(ui);
-            distView.setText(RareCandyData.formatDistance(distKm));
+            distView.setText(RareCandyData.formatDistance(RareCandyData.distanceKm(currentLat, currentLon, entry.lat, entry.lng)));
             distView.setTextSize(11);
             distView.setTextColor(Theme.accent());
             distView.setPadding(0, Theme.dp(ui, 2), 0, 0);
             texts.addView(distView);
         }
-
         row.addView(texts, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-
-        // Style the row
         row.setBackground(SettingsUi.ripple(SettingsUi.cardBackground(ui)));
-
-        // Tap handler: walk / teleport / copy coords
         row.setOnClickListener(v -> showQuestActions(state, entry));
-
-        // Keep separate cards visually distinct instead of letting adjacent rows touch.
-        LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        rowParams.bottomMargin = Theme.dp(ui, Theme.SPACE_3);
-        state.questList.addView(row, rowParams);
+        params.bottomMargin = Theme.dp(ui, Theme.SPACE_3);
+        state.questList.addView(row, params);
     }
 
     private static String taskText(RareCandyData.Entry entry) {
@@ -283,13 +299,12 @@ public final class RareCandyDialog {
     private static void showQuestActions(State state, RareCandyData.Entry entry) {
         Activity activity = state.activity;
         if (activity == null || activity.isFinishing() || activity.isDestroyed()) return;
+        if (!RareCandy.enabled()) { toast(activity, "Enable Rare Candy farm first."); return; }
         Context ui = Theme.wrap(activity);
-
         LinearLayout body = new LinearLayout(ui);
         body.setOrientation(LinearLayout.VERTICAL);
         int pad = Theme.dp(ui, 16);
         body.setPadding(pad, pad, pad, pad);
-
         TextView taskLine = new TextView(ui);
         taskLine.setText(taskText(entry));
         taskLine.setTextSize(Theme.TYPE_SECTION);
@@ -297,109 +312,59 @@ public final class RareCandyDialog {
         taskLine.setTextColor(Theme.ink());
         taskLine.setPadding(0, 0, 0, Theme.dp(ui, 8));
         body.addView(taskLine);
-
         TextView title = new TextView(ui);
         title.setText(entry.stopName.isEmpty() ? "Unknown PokéStop" : entry.stopName);
         title.setTextSize(Theme.TYPE_MICRO);
         title.setTextColor(Theme.muted());
-        title.setMaxLines(2);
-        title.setEllipsize(android.text.TextUtils.TruncateAt.END);
         body.addView(title);
-
         TextView rewardLine = new TextView(ui);
         rewardLine.setText(entry.rewardText);
         rewardLine.setTextSize(13);
         body.addView(rewardLine);
 
-        double currentLat = Control.currentLatitude();
-        double currentLon = Control.currentLongitude();
-        if (Double.isFinite(currentLat) && Double.isFinite(currentLon)) {
-            double distKm = RareCandyData.distanceKm(currentLat, currentLon, entry.lat, entry.lng);
-            TextView distLine = new TextView(ui);
-            distLine.setText(RareCandyData.formatDistance(distKm) + " away");
-            distLine.setTextSize(12);
-            distLine.setTextColor(Theme.accent());
-            distLine.setPadding(0, Theme.dp(ui, 4), 0, Theme.dp(ui, 8));
-            body.addView(distLine);
-        }
-
-        // Action buttons
         LinearLayout actions = new LinearLayout(ui);
         actions.setOrientation(LinearLayout.HORIZONTAL);
         actions.setPadding(0, Theme.dp(ui, 12), 0, 0);
-
-        Button walk = new Button(ui);
-        walk.setText("Walk");
-        walk.setAllCaps(false);
-
-        Button teleport = new Button(ui);
-        teleport.setText("Teleport");
-        teleport.setAllCaps(false);
-
-        Button copyCoords = new Button(ui);
-        copyCoords.setText("Copy coords");
-        copyCoords.setAllCaps(false);
-
+        Button walk = button(ui, "Walk farm");
+        Button teleport = button(ui, "Teleport farm");
+        Button copy = button(ui, "Copy coords");
         actions.addView(walk, new LinearLayout.LayoutParams(0, Theme.dp(ui, 48), 1f));
         actions.addView(teleport, new LinearLayout.LayoutParams(0, Theme.dp(ui, 48), 1f));
-        actions.addView(copyCoords, new LinearLayout.LayoutParams(0, Theme.dp(ui, 48), 1f));
+        actions.addView(copy, new LinearLayout.LayoutParams(0, Theme.dp(ui, 48), 1f));
         body.addView(actions);
 
-        AlertDialog[] detailHolder = new AlertDialog[1];
-        AlertDialog detail = Theme.builder(ui)
-            .setTitle("Quest")
-            .setView(body)
-            .setNegativeButton("Close", null)
-            .create();
-        detailHolder[0] = detail;
-
+        AlertDialog detail = Theme.builder(ui).setTitle("Quest").setView(body)
+            .setNegativeButton("Close", null).create();
         detail.setOnShowListener(d -> {
             Theme.style(body);
-            // Theme.style recolours the whole tree; restore the quest hierarchy afterwards.
             taskLine.setTextColor(Theme.ink());
             title.setTextColor(Theme.muted());
             Theme.chrome(detail);
-
             walk.setOnClickListener(v -> {
-                if (!Control.canEnable()) {
-                    toast(activity, "Location adapter is not ready.");
-                    return;
-                }
-                if (activity.isFinishing() || activity.isDestroyed()) return;
-                Control.walkTo(entry.lat, entry.lng);
-                toast(activity, "Walking to " + (entry.stopName.isEmpty() ? "the PokéStop" : entry.stopName) + ".");
+                Control.startRareCandyAt(entry, RareCandyController.Travel.WALK, false);
                 detail.dismiss();
-                state.dialog.dismiss();
+                refresh(state);
             });
-
-            teleport.setOnClickListener(v -> {
-                if (!Control.canEnable()) {
-                    toast(activity, "Location adapter is not ready.");
-                    return;
-                }
-                if (activity.isFinishing() || activity.isDestroyed()) return;
-                TeleportDialog.confirm(activity, entry.lat, entry.lng, (lat, lon) -> {
-                    Control.teleport(lat, lon);
-                    toast(activity, "Teleported to " + (entry.stopName.isEmpty() ? "the PokéStop" : entry.stopName) + ".");
-                    return true;
-                });
-            });
-
-            copyCoords.setOnClickListener(v -> {
+            teleport.setOnClickListener(v -> TeleportDialog.confirm(activity, entry.lat, entry.lng, (lat, lon) -> {
+                Control.startRareCandyAt(entry, RareCandyController.Travel.TELEPORT, true);
+                detail.dismiss();
+                refresh(state);
+                return true;
+            }));
+            copy.setOnClickListener(v -> {
                 CoordinateClipboard.copy(activity, entry.lat, entry.lng, "Coordinates copied.");
                 toast(activity, CoordinateClipboard.text(entry.lat, entry.lng));
                 detail.dismiss();
             });
         });
-
         detail.show();
     }
 
     private static void cleanup(State state) {
         state.closed = true;
+        RareCandy.removeListener(state.listener);
         state.handler.removeCallbacksAndMessages(null);
-        state.client.cancel();
-        state.executor.shutdownNow();
+        // Do not cancel the process-wide client: the farm continues refreshing with this dialog closed.
     }
 
     private static void toast(Activity activity, String message) {

@@ -28,6 +28,10 @@
 #include <unistd.h>
 #include <vector>
 
+// Defined by the dedicated Rare Candy path included below. The forward declaration lets the tap
+// gate revoke Area spin ownership in the same frame that Rare Candy starts.
+bool pgr_rare_candy_owns_session();
+
 namespace {
 
 struct Failure {std::string where;};
@@ -115,15 +119,16 @@ void cooldown_record(){
 // ok: Area spin or Quick spin is on and the snapshot is usable. off: a valid config with both off. Neither: the
 // snapshot could not be read this frame (brief), or the game is not on the map in the foreground. radius 0 with
 // ok: Quick spin alone, so a tap spins only the tapped stop.
-struct Permission {bool ok=false,off=false,rewards=false;int radius=0;double lat=0,lon=0;};
+struct Permission {bool ok=false,off=false,rewards=false,rare_candy=false;int radius=0;double lat=0,lon=0;};
 Permission read_permission(){
  Permission p;auto tr=transport();
  if(!tr||!tr->sample||!tr->get_string||!tr->get_bool||!tr->get_double)return p;
  PgrRuntimeTransportSample a{},z{};if(tr->sample(&a)||!a.snapshot_fresh||a.fault)return p;
- char raw[96]{};uint32_t n=0;int fg=0,map=0,shown=0,quick=0,hl=0,ho=0;double lat=0,lon=0;
+ char raw[96]{};uint32_t n=0;int fg=0,map=0,shown=0,quick=0,hl=0,ho=0,rare=0;double lat=0,lon=0;
  if(tr->get_string(15,raw,sizeof(raw),&n)||n>=sizeof(raw))return p;raw[n]=0;
- if(tr->get_bool(3,&fg)||tr->get_bool(16,&map)||tr->get_bool(38,&shown)||tr->get_bool(24,&quick)||tr->get_double(0,&lat,&hl)||tr->get_double(1,&lon,&ho))return p;
+ if(tr->get_bool(3,&fg)||tr->get_bool(16,&map)||tr->get_bool(38,&shown)||tr->get_bool(24,&quick)||tr->get_bool(42,&rare)||tr->get_double(0,&lat,&hl)||tr->get_double(1,&lon,&ho))return p;
  if(tr->sample(&z)||!z.snapshot_fresh||z.fault||a.snapshot_seq!=z.snapshot_seq)return p;
+ if(rare==1){p.rare_candy=true;p.off=true;return p;}
  const auto c=pgr_parse_catch_chance(raw);
  if(c.valid&&c.spin_m<=0&&quick!=1){p.off=true;return p;}
  if(!c.valid||fg!=1||map!=1||shown!=1||hl!=1||ho!=1||!std::isfinite(lat)||!std::isfinite(lon)||std::fabs(lat)>90||std::fabs(lon)>180||(lat==0&&lon==0))return p;
@@ -169,6 +174,9 @@ Batch batch;
 std::deque<Tap> taps;     // player taps taken by the hook, started by the tick
 bool spin_on=false;       // the last tick's permission: Area spin on and the game on the map
 bool show_rewards=false;  // the last usable permission's Show rewards
+// Rare Candy must not send its own FortSearch while Area spin still owns a tap or request.
+// The Rare Candy include below shares this translation unit's runtime bindings.
+bool radius_spin_busy() { return spin_on || batch.active || !taps.empty(); }
 int64_t unusable_since=0;
 int64_t failed_until=0;   // after an error, taps go back to the game for a while
 int64_t bag_full_until=0; // the server said the bag is full: taps open stops for a while
@@ -421,9 +429,17 @@ int bubbles(void *stop,void *response){
 }
 void step(uint64_t tid){
  const int64_t now=clock_ms();
- const Permission p=read_permission();
- spin_on=p.ok;if(p.ok)show_rewards=p.rewards;
- {const int mode=p.ok?(p.radius>0?2:1):p.off?0:-1;static int logged=-2;
+  const Permission p=read_permission();
+  spin_on=p.ok;if(p.ok)show_rewards=p.rewards;
+  if(p.rare_candy){
+   taps.clear();spin_on=false;
+   // Do not abandon a request already sent by Area spin. Keep polling it until its result is
+   // consumed; the next tick finishes the batch, after which Rare Candy may send its own request.
+   if(batch.active&&batch.sent){read_result(tid);return;}
+   if(batch.active)finish("stopped: Rare Candy farm owns travel");
+   show_rewards=false;return;
+  }
+  {const int mode=p.ok?(p.radius>0?2:1):p.off?0:-1;static int logged=-2;
   if(mode>=0&&mode!=logged){logged=mode;event(mode==2?"on: taps spin every stop in range":mode==1?"on: Quick spin taps spin the tapped stop":"off");}}
  if(p.off){taps.clear();if(batch.active&&!batch.sent){finish("stopped: Area spin and Quick spin turned off");return;}}
  if(p.ok)unusable_since=0;else if(!unusable_since)unusable_since=now;
@@ -460,11 +476,11 @@ void pgr_radius_spin_stop(uint64_t tid){
  batch=Batch{};taps.clear();spin_on=false;bubble_scope.reset();
 }
 // map_catch.cpp installs the map tap hook while this is true (Area spin or Quick spin on, on the map).
-extern "C" bool pgr_radius_spin_wants_hook(){return ready&&spin_on;}
+extern "C" bool pgr_radius_spin_wants_hook(){return ready&&spin_on&&!pgr_rare_candy_owns_session();}
 // MapPokestop.OnTap from a player (map_catch.cpp's hook, Unity owner thread). True: queued here, so the game does
 // not open the stop. Any doubt (off, not ready, wrong thread, a read failing) leaves the tap to the game.
 extern "C" bool pgr_radius_spin_tap(void *stop){
- if(!stop||!ready||!spin_on||busy||owner!=uint64_t(gettid())||clock_ms()<failed_until)return false;
+ if(!stop||!ready||!spin_on||pgr_rare_candy_owns_session()||busy||owner!=uint64_t(gettid())||clock_ms()<failed_until)return false;
  if(taps.size()>=kMaxTaps)return false;  // a burst past the queue: the game opens this one
  struct Guard{Guard(){busy=true;}~Guard(){busy=false;}}guard;  // spinnable() calls into the game
  try{
@@ -479,3 +495,7 @@ extern "C" bool pgr_radius_spin_tap(void *stop){
   Tap tap;tap.stop=Root(stop);tap.ms=clock_ms();taps.push_back(std::move(tap));return true;
  }catch(...){return false;}
 }
+
+// The dedicated Rare Candy owner-thread state machine shares only the already validated native
+// bindings above. It has independent target, request and result state from VGP and Area spin.
+#include "rare_candy_native.inc"
