@@ -158,6 +158,7 @@ class RareCandyNativeTargetTests(unittest.TestCase):
             self.assertIn('PASS Rare Candy target', tested.stdout)
 
 
+@unittest.skipIf(os.name == 'nt', 'POSIX native handoff fixture requires dlfcn.h')
 class RareCandyNativeHandoffTests(unittest.TestCase):
     def test_area_spin_handoff_and_in_flight_revocation(self):
         compiler = shutil.which('g++')
