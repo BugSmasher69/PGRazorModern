@@ -174,7 +174,10 @@ public final class RareCandyDialog {
         TextView status, farmStatus;
         LinearLayout questList;
         final Handler handler = new Handler(Looper.getMainLooper());
-        final RareCandy.Listener listener = () -> handler.post(() -> { if (!closed) refresh(this); });
+        final RareCandy.Listener listener;
+        State() {
+            listener = () -> handler.post(() -> { if (!closed) refresh(this); });
+        }
         RareCandyData.Snapshot shownSnapshot;
         String shownError = "";
         boolean closed;
