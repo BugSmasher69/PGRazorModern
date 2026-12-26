@@ -1649,7 +1649,7 @@ public final class Control {
         }
         saveState();
     }
-    private static boolean darkTheme=true, acrylicUi=false, quickMenuIconsOnly=false, joystickVisible=true;
+    private static boolean darkTheme=true, acrylicUi=true, quickMenuIconsOnly=false, joystickVisible=true;
     // Visibility only. Bits are stable menu-entry IDs, independent of feature settings.
     private static volatile int quickMenuHidden;
     public static boolean acrylicUi(){return acrylicUi;}
@@ -1777,7 +1777,7 @@ public final class Control {
             try { settingsWriter.flush(SETTINGS_FLUSH_MS); }
             catch(IOException pending) { event("settings-load-error","Pending save not flushed: "+pending); return; }
             StrictMode.ThreadPolicy policy=StrictMode.allowThreadDiskReads();
-            quickMenuHidden=0;quickMenuOrder=parseQuickMenuOrder("");acrylicUi=false;quickMenuIconsOnly=false;
+            quickMenuHidden=0;quickMenuOrder=parseQuickMenuOrder("");acrylicUi=true;quickMenuIconsOnly=false;
             quickMenuRows=QUICK_MENU_DEFAULT_ROWS;
             joystickRadius=JOYSTICK_RADIUS_AUTO;
             idleWalking=false;engine.setIdleWalking(false);
@@ -1813,7 +1813,7 @@ public final class Control {
                 ShinyScanner.read(p);
                 desiredEnabled=Boolean.parseBoolean(p.getProperty("locationSpoofing","true"));
                 darkTheme=Boolean.parseBoolean(p.getProperty("darkTheme","true"));
-                acrylicUi=Boolean.parseBoolean(p.getProperty("acrylicUi","false"));
+                acrylicUi=Boolean.parseBoolean(p.getProperty("acrylicUi","true"));
                 quickMenuIconsOnly=Boolean.parseBoolean(p.getProperty("quickMenuIconsOnly","false"));
                 quickMenuHidden=boundedSetting(p,"quickMenuHidden",524287);
                 quickMenuRows=boundedSetting(p,"quickMenuRows",QUICK_MENU_MAX_ROWS);

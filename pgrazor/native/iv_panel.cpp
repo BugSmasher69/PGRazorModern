@@ -1161,9 +1161,14 @@ void place_card(void *cp_text,const Line &l,const bool shown[3],bool background,
  set_vector(panel_transform,"set_pivot",0.5f,1.f);set_vector(panel_transform,"set_sizeDelta",width,height);
  if(plate.ok){
   // Anchored at the label's pivot, so the anchored position is in the label's local space.
+  // The card is placed INSIDE the game's nameplate pill (Box 1): its top edge rests just under the
+  // CP glyphs and it spans the pill's width, so the Lv / IV / candy row reads as part of the native
+  // encounter box rather than as a separate card hanging below it. The card's own fill, text and
+  // candy row keep their existing design -- only the orientation within the single native box changes.
   float pivot[2];std::memcpy(pivot,fn<void*(*)(void*)>(boot.runtime.object_unbox)(call(call(cp_text,"get_transform"),"get_pivot")),sizeof(pivot));
   set_vector(panel_transform,"set_anchorMin",pivot[0],pivot[1]);set_vector(panel_transform,"set_anchorMax",pivot[0],pivot[1]);
-  set_vector(panel_transform,"set_anchoredPosition",(plate.l+plate.r)*0.5f,plate.b-font*0.12f);
+  const float gap=font*0.25f;  // a hair of space between the CP text and the card's top edge
+  set_vector(panel_transform,"set_anchoredPosition",(plate.l+plate.r)*0.5f,glyphs_local[2]-gap-height);
  }else{
   set_vector(panel_transform,"set_anchorMin",ax,ay);set_vector(panel_transform,"set_anchorMax",ax,ay);
   set_vector(panel_transform,"set_anchoredPosition",x,glyph_bottom-font*0.25f);
