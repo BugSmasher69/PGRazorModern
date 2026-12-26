@@ -78,6 +78,7 @@ static std::unordered_map<int, std::string> g_rocket_keys;
 #include "auto_throw.h"
 #include "map_auto_throw.h"
 #include "radius_spin.h"
+#include "rare_candy.h"
 #include "research.h"
 #include "session_stats.h"
 #include "route_gift.h"
@@ -2833,6 +2834,11 @@ static int api_tick(uint64_t proven_tid) {
   pgr_perf::Lap lap;
   sync_from_transport(os_tid);
   PGR_LAP(lap,"sync");
+  // Rare Candy owns the map for the whole farm session, not just while a request is in flight.
+  // Take this gate before any other map automation so a stale VGP/area-spin lane cannot act alongside it.
+  pgr_rare_candy_tick(os_tid,&g_md);
+  const bool rare_candy_block=pgr_rare_candy_owns_session();
+  PGR_LAP(lap,"rare_candy");
 
   uint64_t now = monotonic_ms();
   uint64_t rem_lease = (g_lease_deadline_ms > now) ? (g_lease_deadline_ms - now) : 0ULL;
@@ -2845,7 +2851,7 @@ static int api_tick(uint64_t proven_tid) {
   PGR_LAP(lap,"profile_scroll_install");
   pgr_menu_visibility_tick(now);
   PGR_LAP(lap,"menu_visibility");
-  const bool map_block=pgr_map_auto_throw_active();
+  const bool map_block=rare_candy_block||pgr_map_auto_throw_active();
   const bool raid_only=!map_block&&pgr_auto_raid_tick(os_tid,&g_md);
   const bool raid_block=map_block||raid_only;
   PGR_LAP(lap,"auto_raid");
@@ -2895,7 +2901,7 @@ static int api_tick(uint64_t proven_tid) {
   const bool mp_free=!map_block&&!raid_block&&!rocket_block&&!max_block&&!bird_block&&!pgr_map_auto_throw_active();
   pgr_vgp_max_particles_tick(os_tid,&g_md,g_vgp_max_particles,mp_free&&g_opts.vgp_allowed&&g_opts.vgp_enabled);
   PGR_LAP(lap,"vgp_max_particles");
-  if(!map_block&&!pgr_map_auto_throw_active())tick_vgp_controller(os_tid, now, rem_lease);
+  if(!rare_candy_block&&!map_block&&!pgr_map_auto_throw_active())tick_vgp_controller(os_tid, now, rem_lease);
   PGR_LAP(lap,"vgp_controller");
 
   // 3. MapPOI snapshot scan
@@ -3005,6 +3011,7 @@ static int api_stop(uint64_t proven_tid) {
     pgr_stamp_rally_stop(tid);
     pgr_map_auto_throw_stop();
     pgr_radius_spin_stop(tid);
+    pgr_rare_candy_stop(tid);
     if (g_berries && (g_active_caps & PGR_EH_CAP_BERRIES)) {
       g_berries->update(nullptr, 0, 0, tid);
       pump_berry_events_and_resume(tid, 1);

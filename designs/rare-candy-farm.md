@@ -171,16 +171,18 @@ When **on**: list is visible, background fetch starts immediately.
 ### Row Layout (per quest entry)
 ```
 ┌─────────────────────────────────────────────┐
-│ 🍬×3   Edgemere Playground                  │
-│        Power up Pokémon 15 times            │
+│ 🍬×3   Power up Pokémon 15 times            │
+│        Edgemere Playground                  │
 │        2.4 km · Tap for actions             │
 └─────────────────────────────────────────────┘
 ```
 
 - Left: Rare Candy icon + amount (×1 or ×3)
-- Center: PokéStop name (bold) + task description (muted)
-- Bottom: distance from current engine position + hint
+- Center: task description first as the primary instruction, followed by the PokéStop name
+  and distance as smaller secondary details
+- Cards have a 12 dp vertical gap so adjacent quests do not touch
 - Tap: opens action menu (Walk / Teleport / Copy coords)
+- The detail dialog uses the same task-first hierarchy
 
 ### Status Bar
 ```

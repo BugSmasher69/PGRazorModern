@@ -21,9 +21,12 @@ def control_shell():
     specs = re.findall(r'^\s*"(\w+):([^":]*):([^":]+)"', mailbox, re.M)
     specs.append(('setShinyTarget', 'boolean,double,double', 'void'))  # native-only action 59
     specs.append(('applyMapScreenTap', 'double,double,int,long,int', 'void'))
+    specs.append(('rareCandyResult', 'long,boolean,int', 'void'))
     specs.append(('eventBoxesAllowed', '', 'boolean'))
     specs.append(('gymRepeatEnabled', '', 'boolean'))
     specs.append(('raidPremiumCatch', '', 'boolean'))
+    specs.append(('rareCandyRunning', '', 'boolean'))
+    specs.append(('rareCandyTarget', '', 'String'))
     specs.append(('smartCatchConfig', '', 'String'))
     specs.append(('gymAutomationConfig', '', 'String'))
     specs.append(('buddyEmotionConfig', '', 'String'))
@@ -62,6 +65,10 @@ def control_shell():
             body = 'reads++;return gymRepeat;'
         elif name == 'raidPremiumCatch':
             body = 'reads++;return raidPremium;'
+        elif name == 'rareCandyRunning':
+            body = 'reads++;return rareCandyRunning;'
+        elif name == 'rareCandyTarget':
+            body = 'reads++;return rareCandyTarget;'
         elif name == 'gymAutomationConfig':
             body = 'reads++;return "1;1;0;0;50;10";'
         elif name == 'oneShotAutomationConfig':
@@ -114,6 +121,8 @@ def control_shell():
             body = 'timestamp=a3;'
         elif name == 'applyMapScreenTap':
             body = 'timestamp=a3;screenXY=a4;'
+        elif name == 'rareCandyResult':
+            body = 'rareCandyResultGeneration=a0;rareCandyResultSuccess=a1;rareCandyResultStatus=a2;mutations++;'
         elif name.startswith('take'):
             body = 'boolean result=pulse;pulse=false;return result;'
         elif not types and expected_result != 'void':
@@ -128,12 +137,16 @@ public final class Control {
  public static void connect(){connects++;}
  public static void renewLease(){renewals++;}
  public static void disconnect(){disconnects++;}
- public static int reads,mutations,diagnostics; public static boolean pulse,throwMutation,gymRepeat,raidPremium;
+ public static int reads,mutations,diagnostics; public static boolean pulse,throwMutation,gymRepeat,raidPremium,rareCandyRunning;
+ public static String rareCandyTarget="";
  public static long timestamp;
+ public static long rareCandyResultGeneration;
+ public static boolean rareCandyResultSuccess;
+ public static int rareCandyResultStatus;
  public static int screenXY;
  public static String[] snapshot={"command","18446744073709551615"};
  public static Runnable onMutation; public static String lastDiagnostic="",lastDiagnosticDetail=""; public static String badBerry="";
- public static void reset(){reads=mutations=diagnostics=0;pulse=throwMutation=gymRepeat=raidPremium=false;timestamp=0;onMutation=null;lastDiagnostic="";lastDiagnosticDetail="";badBerry="";snapshot=new String[]{"command","18446744073709551615"};}
+ public static void reset(){reads=mutations=diagnostics=0;pulse=throwMutation=gymRepeat=raidPremium=rareCandyRunning=false;rareCandyTarget="";rareCandyResultGeneration=0;rareCandyResultSuccess=false;rareCandyResultStatus=0;timestamp=0;onMutation=null;lastDiagnostic="";lastDiagnosticDetail="";badBerry="";snapshot=new String[]{"command","18446744073709551615"};}
 ''' + '\n'.join(methods) + '\n}\n'
 
 

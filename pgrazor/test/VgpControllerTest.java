@@ -32,6 +32,15 @@ public final class VgpControllerTest {
         Control.setVgpEnabled(true);
         check(Control.vgpEnabled() && Control.vgpOverlay(),"Enabled with overlay on in foreground");
         check(logged("vgp-enabled","ON; runtime only"),"Enable logged");
+        // Restoring the Rare Candy preference is not starting the farm. It must not revoke VGP;
+        // the explicit Rare Candy Start path performs the ownership handoff instead.
+        java.util.Properties rarePreference=new java.util.Properties();
+        rarePreference.setProperty("rareCandyEnabled","true");
+        RareCandy.read(rarePreference);
+        Control.tickRareCandy();
+        check(Control.vgpEnabled(),"Idle Rare Candy preference must not revoke VGP");
+        RareCandy.read(new java.util.Properties());
+        Control.tickRareCandy();
         java.util.Properties spin=new java.util.Properties();
         spin.setProperty("smartCatchEnabled","true");spin.setProperty("smartCatchSpinGyms","true");
         SmartCatchSettings.read(spin);

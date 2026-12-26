@@ -2,6 +2,7 @@
 import base64
 import os
 from pathlib import Path
+import subprocess
 import urllib.parse
 import urllib.request
 from game_update import current_profile, verify_input
@@ -13,6 +14,20 @@ class HttpsRedirect(urllib.request.HTTPRedirectHandler):
         if redirected and urllib.parse.urlsplit(req.full_url).netloc != urllib.parse.urlsplit(newurl).netloc:
             redirected.remove_header('Authorization')
         return redirected
+
+def prepare_signing_key(key):
+    if os.environ.get('PGRAZOR_TEST_SIGNING')=='true':
+        # Explicit test mode only: a fresh, disposable key; never publish with this mode.
+        key.unlink(missing_ok=True)
+        subprocess.run([
+            'keytool','-genkeypair','-noprompt','-keystore',str(key),'-storetype','PKCS12',
+            '-storepass:env','PGRAZOR_STORE_PASSWORD','-keypass:env','PGRAZOR_KEY_PASSWORD',
+            '-alias',os.environ['PGRAZOR_KEY_ALIAS'],'-keyalg','RSA','-keysize','2048',
+            '-validity','30','-dname','CN=PGRazor CI Test'
+        ],check=True)
+    else:
+        key.write_bytes(base64.b64decode(os.environ['PGRAZOR_KEYSTORE_BASE64'],validate=True))
+
 
 def main():
     url=os.environ['PGRAZOR_INPUT_URL']
@@ -34,5 +49,5 @@ def main():
     except Exception: raise SystemExit('Private game input download failed; check the secret URL') from None
     verify_input(output, current_profile())
     key=Path(os.environ['PGRAZOR_KEYSTORE']);key.parent.mkdir(parents=True,exist_ok=True)
-    key.write_bytes(base64.b64decode(os.environ['PGRAZOR_KEYSTORE_BASE64'],validate=True))
+    prepare_signing_key(key)
 if __name__=='__main__': main()

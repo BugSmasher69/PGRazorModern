@@ -105,6 +105,7 @@ add_library(pgrazor_core SHARED
   routes_tracking.cpp
   shared_catch.cpp
   runtime_transport.cpp
+  rare_candy_target.cpp
   runtime_transport_jni.cpp
   runtime_bootstrap.cpp
   quickball_metadata.cpp

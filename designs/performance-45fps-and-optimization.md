@@ -34,16 +34,18 @@ This replaces the existing "Limit to 20 FPS" switch with a cycle button (same pa
 
 ### Protocol Change
 
-The current `B3|` string has `fps20` as a single boolean bit. To support 45 FPS without
-breaking the string length (native expects exactly 12 chars):
+The original `B3|` string has `fps20` as a single boolean bit (12 characters). The implemented
+Option A uses a two-digit FPS field, making the current payload 13 characters:
 
-**Option A — Extend the string to 14 chars** (cleanest):
+**Option A — Extend the string to 13 chars** (cleanest):
 ```
 B3|lowRes|fpsMode|minimalGraphics|blackScreen|noWorld
 ```
 Where `fpsMode` is now two chars: `00` = unlimited, `20` = 20 FPS, `45` = 45 FPS.
 
-Native parses: `n == 14` instead of `n == 12`, and `fpsMode = (s[4]-'0')*10 + (s[5]-'0')`.
+Native parses the current 13-character payload (`n == 13`): `fpsMode` is at `s[5..6]`, with
+separators at `s[4]`, `s[7]`, `s[9]`, and `s[11]`. The native consumer also accepts the original
+12-character, one-digit FPS payload for compatibility.
 
 **Option B — Keep 12 chars, use a digit** (simpler):
 ```
@@ -72,7 +74,7 @@ public static void setBatteryFpsTarget(int fps) {
     event("battery", "fps target " + fps);
 }
 
-// batteryConfig() output changes from 12 to 14 chars:
+// batteryConfig() output changes from 12 to 13 chars:
 // "B3|0|00|0|0|0"  (unlimited)
 // "B3|0|20|0|0|0"  (20 FPS)
 // "B3|0|45|0|0|0"  (45 FPS)
@@ -90,13 +92,13 @@ struct Config {
     bool world = false;
 };
 
-// configured() parses the new 14-char string
-// apply() uses fps as the target directly:
+// configured() parses the current 13-char string (and the legacy 12-char form).
+// apply() uses fps as an exact target, including raising a lower game default to 45:
 if (c.fps > 0) {
     changed |= fps.on(
         []{ return get_int(app_get_fps); },
         [](int v){ set_int(app_set_fps, v); },
-        [fps=c.fps](int now){ return (now > 0 && now <= fps) ? now : fps; }
+        [fps=c.fps](int now){ return pgr_battery::requested_frame_rate(now, fps); }
     );
 } else {
     changed |= fps.off([](int v){ set_int(app_set_fps, v); });
@@ -209,6 +211,6 @@ These extend what `battery.cpp` already does to the game's Unity renderer.
 |------|--------|
 | `pgrazor/src/dev/pgrazor/Control.java` | Replace `batteryFps20` boolean with `batteryFpsTarget` int; update `batteryConfig()` |
 | `pgrazor/src/dev/pgrazor/SettingsPanel.java` | Replace switch with cycle button |
-| `pgrazor/native/battery.cpp` | Parse new 14-char protocol; use fps value directly |
+| `pgrazor/native/battery.cpp` | Parse the 13-char protocol (plus legacy 12-char input); use the exact FPS target |
 | `pgrazor/native/battery.h` | Update documentation comment |
 | Tests | Update existing battery config tests for new format |

@@ -183,6 +183,7 @@ int main(int argc, char **argv) {
     s.bools[3] = 1;          // active
     s.bools[4] = 1;          // autoIncubate (not guarded)
     s.bools[39] = 1;         // eventBoxesAllowed (v2, guarded)
+    s.bools[42] = 1;         // rareCandyRunning (v32, guarded)
     s.ints[0] = -12345;      // battleOptions
     s.ints[7] = 2147483647;  // throwGrade at int32 max
     s.doubles[0] = 37.5;     // latitude
@@ -193,11 +194,13 @@ int main(int argc, char **argv) {
     s.strings[5] = "cmd";                    // accountCommandSnapshot[0]
     s.strings[6] = "18446744073709551615";   // accountCommandSnapshot[1] (beyond JS precision)
     s.strings[12] = "1|123|0|0|0|0|0|1";     // one-shot automation (frame v9)
+    s.strings[32] = "RC1|7|40.000000000|-73.000000000|stop-abc"; // Rare Candy target (frame v32)
     assert(push(s.frame()) == PGR_TRANSPORT_OK);
 
     int bv = 0; assert(api->get_bool(3, &bv) == PGR_TRANSPORT_OK && bv == 1);
     assert(api->get_bool(4, &bv) == PGR_TRANSPORT_OK && bv == 1);
     assert(api->get_bool(39, &bv) == PGR_TRANSPORT_OK && bv == 1);
+    assert(api->get_bool(42, &bv) == PGR_TRANSPORT_OK && bv == 1);
     int32_t iv = 0; assert(api->get_int(0, &iv) == PGR_TRANSPORT_OK && iv == -12345);
     assert(api->get_int(7, &iv) == PGR_TRANSPORT_OK && iv == 2147483647);
     double dv = 0; int has = 9;
@@ -207,6 +210,8 @@ int main(int argc, char **argv) {
     assert(api->get_string(0, buf, sizeof(buf), &n) == PGR_TRANSPORT_OK && std::string(buf, n) == "signin");
     assert(api->get_string(12, buf, sizeof(buf), &n) == PGR_TRANSPORT_OK && std::string(buf, n) == s.strings[12]);
     assert(api->get_string(2, buf, sizeof(buf), &n) == PGR_TRANSPORT_OK && std::string(buf, n) == u8"berryÃ©");
+    char rare[128]; assert(api->get_string(32, rare, sizeof(rare), &n) == PGR_TRANSPORT_OK &&
+                           std::string(rare, n) == s.strings[32]);
     char cmd[32], tok[32]; uint32_t cl = 0, tl = 0;
     assert(api->get_command_snapshot(cmd, sizeof(cmd), &cl, tok, sizeof(tok), &tl) == PGR_TRANSPORT_OK);
     assert(std::string(cmd, cl) == "cmd" && std::string(tok, tl) == "18446744073709551615");
@@ -242,6 +247,7 @@ int main(int argc, char **argv) {
     int32_t iv = 0; assert(api->get_int(0, &iv) == PGR_TRANSPORT_STALE);
     int bv = 7; assert(api->get_bool(3 /*active, guarded*/, &bv) == PGR_TRANSPORT_OK && bv == 0);
     bv=7; assert(api->get_bool(39, &bv) == PGR_TRANSPORT_OK && bv == 0);
+    bv=7; assert(api->get_bool(42, &bv) == PGR_TRANSPORT_OK && bv == 0); // Rare Candy fails closed when stale
     int fired = 9; assert(api->take_pulse(0, &fired) == PGR_TRANSPORT_OK && fired == 0);  // stale -> no edge
     // Refresh with a STRICTLY NEWER frame (seq advances past the stored 1; pulses do not regress below 3).
     Snap r; r.seq = 2; r.pulses[0] = 3; assert(push(r.frame()) == PGR_TRANSPORT_OK);
@@ -264,7 +270,7 @@ int main(int argc, char **argv) {
   {
     auto bad_flag = Snap{}.frame(); put_u32(bad_flag, PGR_TRANSPORT_OFF_FLAGS, 0x4);
     assert(push(bad_flag) == PGR_TRANSPORT_ERR_BAD_FRAME);  // unknown flag bit
-    auto bad_pad = Snap{}.frame(); bad_pad[PGR_TRANSPORT_OFF_BOOLS + 40] = 2;  // reserved padding must remain zero
+    auto bad_pad = Snap{}.frame(); bad_pad[PGR_TRANSPORT_OFF_BOOLS + PGR_TRANSPORT_BOOLS] = 2;  // first padding byte must remain zero
     assert(push(bad_pad) == PGR_TRANSPORT_ERR_BAD_FRAME);
     assert(sample().snapshot_seq == 4);  // survived
   }
@@ -297,6 +303,21 @@ int main(int argc, char **argv) {
     assert(g_api->emit(57, h_max, 4, nullptr, 0) == PGR_TRANSPORT_OK);
     auto evs = drain(4096);
     assert(evs.size() == 1 && evs[0].scalars[3] == INT64_MAX);
+
+    // v32 action 61 carries an exact generation, a boolean, and the published status domain.
+    int64_t rare[3] = {9007199254740991LL, 1, 2};
+    assert(g_api->emit(61, rare, 3, nullptr, 0) == PGR_TRANSPORT_OK);
+    auto rare_events = drain(4096);
+    assert(rare_events.size() == 1 && rare_events[0].opcode == 61 &&
+           rare_events[0].scalars.size() == 3 && rare_events[0].scalars[0] == rare[0] &&
+           rare_events[0].scalars[1] == 1 && rare_events[0].scalars[2] == 2);
+    int64_t bad_generation[3] = {-1, 1, 2};
+    assert(g_api->emit(61, bad_generation, 3, nullptr, 0) == PGR_TRANSPORT_ERR_DOMAIN);
+    int64_t bad_success[3] = {1, 2, 2};
+    assert(g_api->emit(61, bad_success, 3, nullptr, 0) == PGR_TRANSPORT_ERR_DOMAIN);
+    int64_t bad_status[3] = {1, 1, 11};
+    assert(g_api->emit(61, bad_status, 3, nullptr, 0) == PGR_TRANSPORT_ERR_DOMAIN);
+    assert(g_api->emit(61, rare, 2, nullptr, 0) == PGR_TRANSPORT_ERR_BAD_SCHEMA);
   }
 
   // 6c. An event too large to ever fit a bounded frame cannot wedge the queue, and a head event that does not

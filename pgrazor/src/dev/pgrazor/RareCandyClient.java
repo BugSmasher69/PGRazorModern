@@ -74,7 +74,9 @@ public final class RareCandyClient {
         try {
             http.setConnectTimeout(CONNECT_TIMEOUT_MS);
             http.setReadTimeout(READ_TIMEOUT_MS);
-            http.setInstanceFollowRedirects(true);
+            // The endpoint contract is fixed HTTPS. Do not let HttpURLConnection follow a redirect
+            // (possibly to another host or plain HTTP) before the explicit redirect check below.
+            http.setInstanceFollowRedirects(false);
             http.setRequestMethod("GET");
             http.setDoOutput(false);
             http.setRequestProperty("Accept", "application/json");

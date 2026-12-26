@@ -4,6 +4,7 @@ and the data model/parser exercised on the JVM with Android's org.json implement
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -23,7 +24,13 @@ class RareCandyStructureTests(unittest.TestCase):
             'src/dev/pgrazor/RareCandyClient.java',
             'src/dev/pgrazor/RareCandyDialog.java',
             'src/dev/pgrazor/RareCandyPreferences.java',
+            'src/dev/pgrazor/RareCandyController.java',
+            'native/rare_candy.h',
+            'native/rare_candy_target.h',
+            'native/rare_candy_target.cpp',
+            'native/rare_candy_session_test.cpp',
             'test/RareCandyDataTest.java',
+            'test/RareCandyControllerTest.java',
         ]
         for name in expected:
             path = ROOT / name
@@ -85,6 +92,8 @@ class RareCandyStructureTests(unittest.TestCase):
         self.assertIn('https://nycpokemap.com', client, 'Client must use HTTPS')
         self.assertIn('quests.php', client, 'Client must target quests.php endpoint')
         self.assertIn('2,0,1301', client, 'Client must filter for Rare Candy (item 1301)')
+        self.assertIn('setInstanceFollowRedirects(false)', client,
+            'Client must not follow redirects away from the fixed HTTPS endpoint')
 
     def test_data_model_has_distance(self):
         data = (ROOT / 'src/dev/pgrazor/RareCandyData.java').read_text(encoding='utf-8')
@@ -129,3 +138,82 @@ class RareCandyJavaParserTests(unittest.TestCase):
                 capture_output=True, text=True, timeout=30)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertIn('PASS: RareCandyData', result.stdout)
+
+
+class RareCandyNativeTargetTests(unittest.TestCase):
+    def test_parser_and_unique_matching(self):
+        compiler = shutil.which('g++')
+        if not compiler:
+            self.skipTest('g++ is required for the native target matcher')
+        with tempfile.TemporaryDirectory(prefix='pgrazor-rarecandy-native-') as directory:
+            binary = Path(directory) / 'rare_candy_target_test'
+            compiled = subprocess.run([
+                compiler, '-std=c++17', '-Wall', '-Wextra',
+                str(ROOT / 'native/rare_candy_target.cpp'),
+                str(ROOT / 'native/rare_candy_target_test.cpp'),
+                '-o', str(binary)], capture_output=True, text=True, timeout=45)
+            self.assertEqual(compiled.returncode, 0, compiled.stdout + compiled.stderr)
+            tested = subprocess.run([str(binary)], capture_output=True, text=True, timeout=30)
+            self.assertEqual(tested.returncode, 0, tested.stdout + tested.stderr)
+            self.assertIn('PASS Rare Candy target', tested.stdout)
+
+
+@unittest.skipIf(os.name == 'nt', 'POSIX native handoff fixture requires dlfcn.h')
+class RareCandyNativeHandoffTests(unittest.TestCase):
+    def test_area_spin_handoff_and_in_flight_revocation(self):
+        compiler = shutil.which('g++')
+        if not compiler:
+            self.skipTest('g++ is required for the native handoff fixture')
+        with tempfile.TemporaryDirectory(prefix='pgrazor-rarecandy-handoff-') as directory:
+            binary = Path(directory) / 'rare_candy_session_test'
+            compiled = subprocess.run([
+                compiler, '-std=c++17', '-O1', '-fexceptions', '-fno-rtti', '-pthread',
+                '-I' + str(ROOT / 'native'),
+                str(ROOT / 'native/rare_candy_session_test.cpp'),
+                str(ROOT / 'native/rare_candy_target.cpp'), '-ldl', '-o', str(binary)],
+                capture_output=True, text=True, timeout=60)
+            self.assertEqual(compiled.returncode, 0, compiled.stdout + compiled.stderr)
+            tested = subprocess.run([str(binary)], capture_output=True, text=True, timeout=30)
+            self.assertEqual(tested.returncode, 0, tested.stdout + tested.stderr)
+            self.assertIn('PASS Rare Candy native handoff', tested.stdout)
+
+
+class RareCandyControllerJavaTests(unittest.TestCase):
+    def test_controller_state_machine(self):
+        compiler, runtime = java_tools()
+        with tempfile.TemporaryDirectory(prefix='pgrazor-rarecandy-controller-') as directory:
+            work = Path(directory)
+            # Isolate the state machine from org.json/Android. The production data model is tested
+            # separately above; this stub supplies only its immutable Entry/Snapshot/distance API.
+            stub = work / 'dev/pgrazor/RareCandyData.java'
+            stub.parent.mkdir(parents=True, exist_ok=True)
+            stub.write_text('''package dev.pgrazor;
+import java.util.*;
+public final class RareCandyData {
+ public static final class Entry {
+  public final String stopName,task,rewardText,fortId; public final double lat,lng;
+  public final int candyAmount; public final long fetchedAt;
+  public Entry(String n,double a,double o,String t,String r,int c,long f,String id){
+   stopName=n;lat=a;lng=o;task=t;rewardText=r;candyAmount=c;fetchedAt=f;fortId=id;
+  }
+ }
+ public static final class Snapshot {
+  public final List<Entry> entries; public final long serverTime,fetchedAt;
+  public Snapshot(List<Entry> e,long s,long f){entries=Collections.unmodifiableList(new ArrayList<>(e));serverTime=s;fetchedAt=f;}
+ }
+ public static double distanceKm(double a,double b,double c,double d){
+  double r=Math.PI/180, x=(c-a)*r, y=(d-b)*r;
+  double h=Math.sin(x/2)*Math.sin(x/2)+Math.cos(a*r)*Math.cos(c*r)*Math.sin(y/2)*Math.sin(y/2);
+  return 6371.0*2*Math.asin(Math.sqrt(h));
+ }
+}
+''', encoding='utf-8')
+            sources = [stub, ROOT / 'src/dev/pgrazor/RareCandyController.java',
+                       ROOT / 'test/RareCandyControllerTest.java']
+            compiled = subprocess.run([str(compiler), '-encoding', 'UTF-8', '-d', str(work),
+                                       *map(str, sources)], capture_output=True, text=True, timeout=45)
+            self.assertEqual(compiled.returncode, 0, compiled.stdout + compiled.stderr)
+            tested = subprocess.run([str(runtime), '-cp', str(work), 'dev.pgrazor.RareCandyControllerTest'],
+                                    capture_output=True, text=True, timeout=30)
+            self.assertEqual(tested.returncode, 0, tested.stdout + tested.stderr)
+            self.assertIn('PASS: RareCandyController', tested.stdout)
