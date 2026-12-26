@@ -28,7 +28,7 @@ class RareCandyStructureTests(unittest.TestCase):
             'native/rare_candy.h',
             'native/rare_candy_target.h',
             'native/rare_candy_target.cpp',
-            'native/rare_candy_handoff_test.cpp',
+            'native/rare_candy_session_test.cpp',
             'test/RareCandyDataTest.java',
             'test/RareCandyControllerTest.java',
         ]
@@ -165,11 +165,11 @@ class RareCandyNativeHandoffTests(unittest.TestCase):
         if not compiler:
             self.skipTest('g++ is required for the native handoff fixture')
         with tempfile.TemporaryDirectory(prefix='pgrazor-rarecandy-handoff-') as directory:
-            binary = Path(directory) / 'rare_candy_handoff_test'
+            binary = Path(directory) / 'rare_candy_session_test'
             compiled = subprocess.run([
                 compiler, '-std=c++17', '-O1', '-fexceptions', '-fno-rtti', '-pthread',
                 '-I' + str(ROOT / 'native'),
-                str(ROOT / 'native/rare_candy_handoff_test.cpp'),
+                str(ROOT / 'native/rare_candy_session_test.cpp'),
                 str(ROOT / 'native/rare_candy_target.cpp'), '-ldl', '-o', str(binary)],
                 capture_output=True, text=True, timeout=60)
             self.assertEqual(compiled.returncode, 0, compiled.stdout + compiled.stderr)
