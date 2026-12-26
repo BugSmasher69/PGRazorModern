@@ -1081,8 +1081,11 @@ Plate find_plate(void *cp_text,void *panel,int font,const float cp_glyphs[4]){
  return out;
 }
 // The card's rows from the top: [background icon] line; the PvP crests and ranks (format 4); a rule and
-// the candy row. Hung directly under the game's nameplate pill at its width (find_plate), or under the
-// CP label's glyphs when the nameplate cannot be measured.
+// the candy row. Placed INSIDE the game's nameplate pill (Box 1) in the free space below the CP text,
+// spanning the pill's width, so the Lv / IV / candy row reads as part of the native encounter box rather
+// than as a separate card hanging below it. The card's font is scaled down (same design, smaller) when
+// the pill has less vertical room than the card needs, so it fits inside instead of dropping below. It
+// only falls back to under the CP glyphs when the nameplate cannot be measured or has no room at all.
 void place_card(void *cp_text,const Line &l,const bool shown[3],bool background,bool candy,bool game){
  const int label_font=unbox<int>(call(cp_text,"get_fontSize"));
  int font=int(label_font*0.5f);if(font<10)font=10;if(font>40)font=40;
@@ -1097,6 +1100,41 @@ void place_card(void *cp_text,const Line &l,const bool shown[3],bool background,
  const float ax=column*0.5f,ay=row==0?1.f:row==1?0.5f:0.f;
  const float x=column==0?glyph_w*0.5f:column==2?-glyph_w*0.5f:0.f;
  const float glyph_bottom=row==0?-glyph_h:row==1?-glyph_h*0.5f:0.f;
+ const int rows=pvp?2:1;
+ // The CP glyphs' left edge and bottom, relative to the anchor point (the label rect at ax, ay); find_plate
+ // works in the label's local space (origin at its pivot), so they are shifted by the anchor point.
+ const float glyph_left=x-glyph_w*0.5f;
+ float anchor_local[2]={0,0};
+ {
+  void *label_rect=call(cp_text,"get_transform");
+  float rect[4];std::memcpy(rect,fn<void*(*)(void*)>(boot.runtime.object_unbox)(call(label_rect,"get_rect")),sizeof(rect));  // x, y, width, height
+  anchor_local[0]=rect[0]+rect[2]*ax;anchor_local[1]=rect[1]+rect[3]*ay;
+ }
+ const float glyphs_local[4]={glyph_left+anchor_local[0],glyph_left+glyph_w+anchor_local[0],glyph_bottom+anchor_local[1],glyph_bottom+glyph_h+anchor_local[1]};
+ Plate plate;
+ try{plate=find_plate(cp_text,l.panel,font,glyphs_local);}
+ catch(const Failure &f){plate=Plate{};if(!plate_announced){plate_announced=true;status("plate",std::string("Nameplate not measured: ")+f.where);}}
+ // The card sits INSIDE the pill below the CP text. The pill's bottom is plate.b and the CP glyphs'
+ // bottom is glyphs_local[2]; the free space between them is what the card must fit in. The card's
+ // height is font*(0.6 + 1.3*rows + (candy?1.75:0)); scale the font down (same design, smaller) when it
+ // is taller than that space, so the card fits inside instead of hanging below the pill.
+ bool fit_inside=false;
+ float avail=0.f;
+ if(plate.ok){
+  avail=glyphs_local[2]-plate.b;
+  const float per_font=0.6f+1.3f*float(rows)+(candy?1.75f:0.f);
+  const float gap=font*0.25f;
+  const float max_font=(avail-gap)/per_font;
+  if(max_font>=8.f){
+   const int want=int(max_font);
+   if(want<font){font=want<8?8:want;
+    {void *a[]={&font};call(l.text,"set_fontSize",1,a);}
+    for(int i=0;i<3;i++)if(shown[i]){void *a[]={&font};call(l.rank[i],"set_fontSize",1,a);}
+    if(candy){void *a[]={&font};call(l.candy_text,"set_fontSize",1,a);call(l.xl_text,"set_fontSize",1,a);}
+   }
+   fit_inside=true;
+  }
+ }
  const float line_h=font*1.3f,pad_x=font*0.9f,pad_y=font*0.3f;
  const float text_w=unbox<float>(call(l.text,"get_preferredWidth"));
  const float bg_icon=background?font*1.15f:0.f,bg_gap=background?font*0.3f:0.f,row1_w=bg_icon+bg_gap+text_w;
@@ -1114,20 +1152,6 @@ void place_card(void *cp_text,const Line &l,const bool shown[3],bool background,
   candy_w=candy_icon*2+candy_gap*2+count_w[0]+count_w[1]+candy_spacing;
   if(candy_w>content_w)content_w=candy_w;
  }
- const int rows=pvp?2:1;
- // The CP glyphs' left edge and bottom, relative to the anchor point (the label rect at ax, ay); find_plate
- // works in the label's local space (origin at its pivot), so they are shifted by the anchor point.
- const float glyph_left=x-glyph_w*0.5f;
- float anchor_local[2]={0,0};
- {
-  void *label_rect=call(cp_text,"get_transform");
-  float rect[4];std::memcpy(rect,fn<void*(*)(void*)>(boot.runtime.object_unbox)(call(label_rect,"get_rect")),sizeof(rect));  // x, y, width, height
-  anchor_local[0]=rect[0]+rect[2]*ax;anchor_local[1]=rect[1]+rect[3]*ay;
- }
- const float glyphs_local[4]={glyph_left+anchor_local[0],glyph_left+glyph_w+anchor_local[0],glyph_bottom+anchor_local[1],glyph_bottom+glyph_h+anchor_local[1]};
- Plate plate;
- try{plate=find_plate(cp_text,l.panel,font,glyphs_local);}
- catch(const Failure &f){plate=Plate{};if(!plate_announced){plate_announced=true;status("plate",std::string("Nameplate not measured: ")+f.where);}}
  float width=content_w+pad_x*2;if(plate.ok&&plate.r-plate.l>width)width=plate.r-plate.l;
  const float height=pad_y*2+line_h*rows+(candy?font*0.45f+line_h:0.f);
  float y=height*0.5f-pad_y-line_h*0.5f;
@@ -1159,16 +1183,13 @@ void place_card(void *cp_text,const Line &l,const bool shown[3],bool background,
  style_card(l,background,height,font,plate.from_image?plate.color:nullptr);
  void *panel_transform=call(l.panel,"get_transform");
  set_vector(panel_transform,"set_pivot",0.5f,1.f);set_vector(panel_transform,"set_sizeDelta",width,height);
- if(plate.ok){
-  // Anchored at the label's pivot, so the anchored position is in the label's local space.
-  // The card is placed INSIDE the game's nameplate pill (Box 1): its top edge rests just under the
-  // CP glyphs and it spans the pill's width, so the Lv / IV / candy row reads as part of the native
-  // encounter box rather than as a separate card hanging below it. The card's own fill, text and
-  // candy row keep their existing design -- only the orientation within the single native box changes.
+ if(fit_inside){
+  // Anchored at the label's pivot, so the anchored position is in the label's local space. The card is
+  // centered in the free space between the CP text (glyphs_local[2]) and the pill's bottom (plate.b):
+  // it sits INSIDE the nameplate pill, spanning the pill's width, never below it.
   float pivot[2];std::memcpy(pivot,fn<void*(*)(void*)>(boot.runtime.object_unbox)(call(call(cp_text,"get_transform"),"get_pivot")),sizeof(pivot));
   set_vector(panel_transform,"set_anchorMin",pivot[0],pivot[1]);set_vector(panel_transform,"set_anchorMax",pivot[0],pivot[1]);
-  const float gap=font*0.25f;  // a hair of space between the CP text and the card's top edge
-  set_vector(panel_transform,"set_anchoredPosition",(plate.l+plate.r)*0.5f,glyphs_local[2]-gap-height);
+  set_vector(panel_transform,"set_anchoredPosition",(plate.l+plate.r)*0.5f,plate.b+(avail-height)*0.5f);
  }else{
   set_vector(panel_transform,"set_anchorMin",ax,ay);set_vector(panel_transform,"set_anchorMax",ax,ay);
   set_vector(panel_transform,"set_anchoredPosition",x,glyph_bottom-font*0.25f);
