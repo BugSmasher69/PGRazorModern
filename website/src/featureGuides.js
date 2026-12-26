@@ -644,13 +644,14 @@ export const featureGuides = [
     steps: [
       'Open Settings > Display & Performance and find the Battery usage group.',
       'Turn on Lower resolution to draw the map and Pokémon at half resolution. Menus and text stay sharp.',
-      'Turn on Limit to 20 FPS, or use Minimal graphics to disable shadows, fog, water reflections, encounter grass, HDR and anti-aliasing. Minimal graphics hides buildings, roads, water, sky and most effects while keeping lure effects and normal view distance.',
+      'Tap Frame rate to cycle through Unlimited (the game’s default), 20 FPS (battery saver), 45 FPS (a middle ground), and 60 FPS (smoother motion; may use more battery).',
+      'Turn on Minimal graphics to disable shadows, fog, water reflections, encounter grass, HDR and anti-aliasing. Minimal graphics hides buildings, roads, water, sky and most effects while keeping lure effects and normal view distance.',
       'Hide the 3D world stops drawing the map entirely and leaves only menus, for unattended runs.',
       'In Settings > Location & Map > Cooldown & time, turn on Show local time for a draggable clock showing the time at your spoofed location.',
     ],
     notes: [
-      'Each battery option returns to the game’s own setting when you switch it off.',
-      'The three battery options are independent; combine them for the largest saving.',
+      'Each battery option returns to the game’s own setting when you switch it off; select Unlimited to return to the game’s frame rate.',
+      'The frame-rate target and graphics options are independent; combine them as needed. Actual frame rate depends on the device and game.',
       'The clock follows your spoofed location, not your phone’s time zone.',
     ],
   },
@@ -672,6 +673,24 @@ export const featureGuides = [
       'Tasks appear in the list as the game gives them to you while PGRazor runs.',
       'Auto-catch uses your Autopilot ball and throw settings, and each throw uses a ball. Caught Pokémon follow your transfer rules, including Keep All. It works alongside Autopilot.',
       'If you open a research reward encounter yourself, Auto throw leaves it for you to throw by hand.',
+    ],
+  },
+  {
+    id: 'rare-candy',
+    title: 'Rare Candy Farm',
+    category: 'Automation',
+    summary: 'Find NYC Rare Candy quests and walk or teleport to spin only the selected PokéStops.',
+    where: 'Settings > Automation > Field research > Rare Candy.',
+    steps: [
+      'Open Rare Candy under Settings > Automation > Field research and enable Rare Candy farm to load quests from nycpokemap.com.',
+      'Sort by Nearest, Candy, or Name; stop the farm before changing sort. The list refreshes every 60 seconds while the feature is enabled, including when the dialog is closed.',
+      'Tap Start to walk to the next quest by default, or select Travel: Teleport and confirm before starting. Tap a quest for Walk farm, Teleport farm, or Copy coords.',
+      'The farm spins only the selected PokéStop and continues through the loaded list. Turn off Repeat the loaded quest list if you do not want it to loop; tap Stop to end the farm.',
+    ],
+    notes: [
+      'This is a spin-only helper: it does not complete field-research objectives, catch Pokémon, or claim rewards. The separate Research feature handles claiming and encounters.',
+      'Starting the farm stops Autopilot and conflicting map automation; enabling the preference alone does not. Manual movement or switching accounts stops the farm.',
+      'The quest source is NYC-specific. A quest disappearing from the feed or a failed spin never sends the farm to a nearby alternative; failed or timed-out spins retry the same stop.',
     ],
   },
   {

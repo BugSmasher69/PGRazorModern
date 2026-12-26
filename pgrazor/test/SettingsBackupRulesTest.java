@@ -170,6 +170,15 @@ public class SettingsBackupRulesTest {
         SettingsBackupRules.validate(gifts);
         gifts.getJSONObject("settings").put("giftBatchPinPostcards","1");rejects(gifts);
 
+        for(String fps:new String[]{"0","20","45","60"}){
+            JSONObject battery=valid();battery.getJSONObject("settings").put("batteryFpsTarget",fps);
+            if(!SettingsBackupRules.removeInvalid(battery).isEmpty())throw new AssertionError("Lost frame rate "+fps);
+            SettingsBackupRules.validate(new JSONObject(battery.toString()));
+        }
+        for(String fps:new String[]{"-1","30","90","abc",""}){
+            JSONObject battery=valid();battery.getJSONObject("settings").put("batteryFpsTarget",fps);rejects(battery);
+        }
+
         JSONObject pocket=valid();pocket.getJSONObject("settings").put("proximityPocketMode","true");SettingsBackupRules.validate(pocket);
         pocket.getJSONObject("settings").put("proximityPocketMode","false");SettingsBackupRules.validate(pocket);
         pocket.getJSONObject("settings").put("proximityPocketMode","yes");rejects(pocket);

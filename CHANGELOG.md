@@ -4,6 +4,7 @@
 
 ### New features
 
+- **60 FPS** joins Unlimited, 20 FPS, and 45 FPS under Display & Performance → Battery usage. It is saved with your settings; actual frame rate depends on the device and game.
 - **iPlateau** joins Feeds with its World map and Hundo Monitor. Sign in with Discord to use the monitor’s 100% IV sightings in Shiny Sniper.
 - **Acrylic UI** adds optional translucent menus and dialogs in both themes. Quick Access can also show icons only. Thanks to @Archit-barge for [#118](https://github.com/jpitty03/PGRazor/pull/118).
 - **Keep Max Battle Pokémon** protects Max Battle catches and Pokémon with an unknown catch origin from auto-transfer. Turn it on under Pokémon & Transfer → Always keep. Thanks to @luisleineweber for [#140](https://github.com/jpitty03/PGRazor/pull/140).
@@ -12,6 +13,7 @@
 
 ### Improvements & fixes
 
+- **Rare Candy Farm** now displays quests in the selected order; settings search and the website guide also cover the frame-rate options and Rare Candy.
 - More **PGRazor windows** now pick up where you left off after switching apps, including your scroll position, selections and unsaved edits.
 - **Quick menu** customization now shows each shortcut’s icon and lets you choose how many rows to display before scrolling. Light Acrylic menus have better contrast.
 - **Smart battling** chooses counters for all three slots in Team GO Rocket battles against grunts, leaders and Giovanni. It puts a counter to the likely opener first. Thanks to @luisleineweber for [#137](https://github.com/jpitty03/PGRazor/pull/137).

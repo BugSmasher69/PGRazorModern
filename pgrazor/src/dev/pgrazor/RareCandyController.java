@@ -114,29 +114,39 @@ public final class RareCandyController {
 
     private static String safeText(String value) { return value == null ? "" : value; }
 
-    private void rebuildOrderedLocked() {
-        ordered = new ArrayList<>(quests);
+    /** The same immutable ordering for the farm and the dialog; never sorts the feed snapshot in place. */
+    public static List<RareCandyData.Entry> sortQuests(List<RareCandyData.Entry> entries, int sortMode,
+                                                       double latitude, double longitude) {
+        List<RareCandyData.Entry> sorted = new ArrayList<>(entries);
+        boolean located = Double.isFinite(latitude) && Double.isFinite(longitude);
         final Comparator<RareCandyData.Entry> byDistance = (a, b) -> {
-            int c = Double.compare(distanceMeters(a), distanceMeters(b));
+            double da = located ? RareCandyData.distanceKm(latitude, longitude, a.lat, a.lng) : Double.NaN;
+            double db = located ? RareCandyData.distanceKm(latitude, longitude, b.lat, b.lng) : Double.NaN;
+            int c = Double.compare(da, db);
             if (c != 0) return c;
             c = safeText(a.stopName).compareToIgnoreCase(safeText(b.stopName));
             return c != 0 ? c : safeText(a.task).compareToIgnoreCase(safeText(b.task));
         };
         if (sortMode == SORT_CANDY) {
-            ordered.sort((a, b) -> {
+            sorted.sort((a, b) -> {
                 int c = Integer.compare(b.candyAmount, a.candyAmount);
                 return c != 0 ? c : byDistance.compare(a, b);
             });
         } else if (sortMode == SORT_NAME) {
-            ordered.sort((a, b) -> {
+            sorted.sort((a, b) -> {
                 int c = safeText(a.stopName).compareToIgnoreCase(safeText(b.stopName));
                 return c != 0 ? c : byDistance.compare(a, b);
             });
-        } else if (Double.isFinite(backend.latitude()) && Double.isFinite(backend.longitude())) {
-            ordered.sort(byDistance);
+        } else if (located) {
+            sorted.sort(byDistance);
         } else {
-            ordered.sort((a, b) -> safeText(a.stopName).compareToIgnoreCase(safeText(b.stopName)));
+            sorted.sort((a, b) -> safeText(a.stopName).compareToIgnoreCase(safeText(b.stopName)));
         }
+        return Collections.unmodifiableList(sorted);
+    }
+
+    private void rebuildOrderedLocked() {
+        ordered = sortQuests(quests, sortMode, backend.latitude(), backend.longitude());
     }
 
     private boolean hasUncompletedLocked() {

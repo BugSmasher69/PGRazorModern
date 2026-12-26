@@ -33,7 +33,7 @@ test('feature guides have unique destinations and useful instructions', async ({
   expect(new Set(ids).size).toBe(ids.length);
   expect(ids).toEqual(expect.arrayContaining([
     'gym-slotter', 'batch-evolution', 'buddy-emotion', 'autopilot',
-    'world-map', 'event-boxes', 'inventory-cleanup',
+    'world-map', 'event-boxes', 'inventory-cleanup', 'battery-local-time', 'rare-candy',
   ]));
   await page.goto('./?guide=all');
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
@@ -58,6 +58,19 @@ test('every guide can be opened directly without missing content or script error
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy();
   }
   expect(errors).toEqual([]);
+});
+
+test('frame rate and Rare Candy guides cover the current controls', async ({ page }) => {
+  await page.goto('./?guide=battery-local-time');
+  await expect(page.locator('main')).toContainText('Unlimited (the game’s default), 20 FPS (battery saver), 45 FPS (a middle ground), and 60 FPS');
+  await page.goto('./?guide=rare-candy');
+  await expect(page.getByRole('heading', { level: 1, name: 'Rare Candy Farm' })).toBeVisible();
+  await expect(page.locator('main')).toContainText('Sort by Nearest, Candy, or Name');
+  await expect(page.locator('main')).toContainText('does not complete field-research objectives');
+  await page.goto('./?guide=all');
+  await page.getByRole('searchbox', { name: 'Search guides' }).fill('Rare Candy');
+  await expect(page.locator('.guide-card')).toHaveCount(1);
+  await expect(page.locator('.guide-card')).toHaveAttribute('href', /\?guide=rare-candy$/);
 });
 
 test('tag guide supports reload, back navigation and returning home', async ({ page }) => {

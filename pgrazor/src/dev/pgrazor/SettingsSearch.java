@@ -243,6 +243,7 @@ final class SettingsSearch {
         put(DESCRIPTIONS, "Shiny Sniper", "Walk or teleport to spawns and catch the shiny ones.");
         put(DESCRIPTIONS, "Shiny Scanner (Experimental)", "Check nearby wild Pokémon for shinies without catching.");
         put(DESCRIPTIONS, "Research", "Auto-claim, delete and catch field research.");
+        put(DESCRIPTIONS, "Rare Candy", "Find NYC Rare Candy field-research quests and farm spins at the selected PokéStops.");
         put(DESCRIPTIONS, "Halloween 2026", "Event preferences for Halloween 2026.");
         put(DESCRIPTIONS, "Go Wild November 2026", "Event preferences for GO Wild Area 2026.");
         put(DESCRIPTIONS, "Dark theme", "Switch the whole interface between the dark and light palette.");
@@ -253,7 +254,7 @@ final class SettingsSearch {
         put(DESCRIPTIONS, "Conceal username", "Replace your trainer name on game screens with PGRazor or a custom alphanumeric name.");
         put(DESCRIPTIONS, "Replacement name", "Custom 1 to 24 letter or digit name shown when Conceal username is on.");
         put(DESCRIPTIONS, "Lower resolution", "Draw the map and Pokémon at half resolution.");
-        put(DESCRIPTIONS, "Limit to 20 FPS", "Cap the game at 20 frames per second.");
+        put(DESCRIPTIONS, "Frame rate", "Choose Unlimited, 20 FPS, 45 FPS, or 60 FPS for the game.");
         put(DESCRIPTIONS, "Minimal graphics", "Hides scenery and sky while keeping normal view distance.");
         put(DESCRIPTIONS, "Accounts", "Switch, add or manage game accounts.");
         put(DESCRIPTIONS, "Export / import settings", "Back up or restore every saved setting.");
@@ -316,7 +317,8 @@ final class SettingsSearch {
         put(SYNONYMS, "Replacement name", "conceal username custom alphanumeric trainer name");
         put(SYNONYMS, "UI scale", "size resize scale overlays");
         put(SYNONYMS, "Joystick radius", "joystick size diameter scale larger smaller");
-        put(SYNONYMS, "Limit to 20 FPS", "fps frames battery performance");
+        put(SYNONYMS, "Frame rate", "fps frames 20 45 60 unlimited limit to 20 fps cap battery performance");
+        put(SYNONYMS, "Rare Candy", "farm quests quest pokestop stops nyc nycpokemap spin field research");
         put(SYNONYMS, "Lower resolution", "resolution battery performance graphics");
         put(SYNONYMS, "Minimal graphics", "low graphics quality battery performance shadows buildings roads sky effects lag low end");
         put(SYNONYMS, "Hide the 3D world", "map battery performance lag low end black unattended");

@@ -50,7 +50,10 @@ public final class RareCandyControllerTest {
         final RareCandyController controller = new RareCandyController(backend, () -> now);
         Fixture() { controller.setEnabled(true); }
         RareCandyData.Entry entry(String name, double lat, double lon, String id) {
-            return new RareCandyData.Entry(name, lat, lon, "Catch Pokémon", "1 Rare Candy", 1, now, id);
+            return entry(name, lat, lon, id, 1);
+        }
+        RareCandyData.Entry entry(String name, double lat, double lon, String id, int candy) {
+            return new RareCandyData.Entry(name, lat, lon, "Catch Pokémon", candy + " Rare Candy", candy, now, id);
         }
         void snapshot(RareCandyData.Entry... entries) {
             controller.updateSnapshot(new RareCandyData.Snapshot(Arrays.asList(entries), 0, now));
@@ -90,6 +93,7 @@ public final class RareCandyControllerTest {
         nextQuestFollowsOrderingAndCompletion();
         ambiguousMatchRefusesWithoutAdvancing();
         sortingLoopAndTeleportConfirmation();
+        sortedQuestViewsMatchFarmOrdering();
         System.out.println("PASS: RareCandyController target generations, travel, retries and conflict handling");
     }
 
@@ -323,6 +327,32 @@ public final class RareCandyControllerTest {
         check(!f.controller.running() && f.controller.phase() == RareCandyController.Phase.ERROR,
             "ambiguous target did not fail closed");
         check(!f.backend.active, "ambiguous target remained armed");
+    }
+
+    private static void sortedQuestViewsMatchFarmOrdering() {
+        Fixture f = new Fixture();
+        RareCandyData.Entry z = f.entry("Zulu", 40.0, -73.0, "z", 1);
+        RareCandyData.Entry a = f.entry("Alpha", 40.02, -73.02, "a", 3);
+        RareCandyData.Entry b = f.entry("Beta", 40.01, -73.01, "b", 3);
+        List<RareCandyData.Entry> source = Arrays.asList(z, a, b);
+        f.snapshot(z, a, b);
+        List<RareCandyData.Entry> nearest = RareCandyController.sortQuests(source, RareCandyController.SORT_NEAREST, 40, -73);
+        check(nearest.equals(Arrays.asList(z, b, a)), "nearest view order is wrong");
+        check(nearest.equals(f.controller.quests()), "nearest view and farm disagree");
+        List<RareCandyData.Entry> candy = RareCandyController.sortQuests(source, RareCandyController.SORT_CANDY, 40, -73);
+        check(candy.equals(Arrays.asList(b, a, z)), "candy view did not sort amount then distance");
+        f.controller.setSortMode(RareCandyController.SORT_CANDY);
+        check(candy.equals(f.controller.quests()), "candy view and farm disagree");
+        List<RareCandyData.Entry> name = RareCandyController.sortQuests(source, RareCandyController.SORT_NAME, 40, -73);
+        check(name.equals(Arrays.asList(a, b, z)), "name view order is wrong");
+        f.controller.setSortMode(RareCandyController.SORT_NAME);
+        check(name.equals(f.controller.quests()), "name view and farm disagree");
+        check(source.equals(Arrays.asList(z, a, b)), "sorting mutated the feed snapshot");
+        check(RareCandyController.sortQuests(source, RareCandyController.SORT_NEAREST, Double.NaN, -73).equals(name),
+            "nearest without a location should fall back to name");
+        check(RareCandyController.sortQuests(source, RareCandyController.SORT_NEAREST, 40.02, -73.02).get(0) == a,
+            "nearest view did not follow a new position");
+        try { nearest.clear(); throw new AssertionError("sorted view was mutable"); } catch (UnsupportedOperationException expected) { }
     }
 
     private static void sortingLoopAndTeleportConfirmation() {

@@ -1077,8 +1077,8 @@ final class SettingsPanel {
         batteryResSwitch.setOnCheckedChangeListener((v,checked) -> { if(checked!=Control.batteryLowRes())Control.setBatteryLowRes(checked); });
         caption(battery, "Draws the map and Pokémon at half resolution. Menus and text stay sharp.");
         batteryFpsButton = button("Frame rate: " + fpsLabel()); battery.addView(batteryFpsButton);
-        batteryFpsButton.setOnClickListener(v -> { int[] options = {0, 20, 45}; int cur = Control.batteryFpsTarget(); int next = 0; for (int i = 0; i < options.length; i++) if (options[i] == cur) { next = options[(i + 1) % options.length]; break; } Control.setBatteryFpsTarget(next); host.refresh(); });
-        caption(battery, "Unlimited uses the game's default. 20 FPS saves battery. 45 FPS is a smooth middle ground for most devices.");
+        batteryFpsButton.setOnClickListener(v -> { Control.cycleBatteryFpsTarget(); host.refresh(); });
+        caption(battery, "Unlimited uses the game's default. 20 FPS saves battery. 45 FPS is a middle ground. 60 FPS targets smoother motion but may use more battery.");
         batteryQualitySwitch = switchRow(battery, "Minimal graphics"); batteryQualitySwitch.setChecked(Control.batteryLowQuality());
         batteryQualitySwitch.setOnCheckedChangeListener((v,checked) -> { if(checked!=Control.batteryLowQuality())Control.setBatteryLowQuality(checked); });
         caption(battery, "Hides shadows, fog, buildings, roads, water, sky and most effects. Keeps lure effects and normal view distance.");

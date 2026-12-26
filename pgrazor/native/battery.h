@@ -3,13 +3,13 @@
 #include "shared_metadata.h"
 // Battery usage. Transport string slot 20 carries "B3|<low resolution>|<fps target>|<minimal graphics>|<black
 // screen>|<no 3D world>" where low/minimal/black/world are each 0 or 1, and fps target is two digits:
-// 00 (unlimited), 20, or 45. The current payload is 13 characters; the original one-digit FPS form is
+// 00 (unlimited), 20, 45, or 60. The current payload is 13 characters; the original one-digit FPS form is
 // 12 characters and remains accepted. Minimal graphics also switches on the map
 // detail cuts in map_detail.inc. While a setting is on, this module keeps the game's Unity graphics at the
-// lower value, re-applied every few seconds because the game sets some of them itself:
+// requested value, re-applied every few seconds because the game sets some of them itself:
 //   black screen:   PGRazor's black screen covers the game, so a 0.25 render scale (frame rate kept);
 //   low resolution: the URP asset's renderScale at most 0.5 (the 3D view is drawn smaller, then scaled up);
-//   fps target:     Application.targetFrameRate set to 20 or 45 (0 means the game's own default, 30 on Android);
+//   fps target:     Application.targetFrameRate set to 20, 45, or 60 (0 means the game's own default);
 //   low quality:    no fog, HDR, opaque-texture copy, MSAA or URP shadows (zero shadow distance),
 //                   QualitySettings.lodBias at most 0.5, and three of the game's own render steps skipped
 //                   through validated hooks: the angled ground-shadow pass, Vista water reflections and the
