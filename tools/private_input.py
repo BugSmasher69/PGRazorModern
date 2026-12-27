@@ -33,6 +33,12 @@ def main():
                 dest.write(chunk)
     except Exception: raise SystemExit('Private game input download failed; check the secret URL') from None
     verify_input(output, current_profile())
+    encoded=os.environ.get('PGRAZOR_KEYSTORE_BASE64','').strip()
+    if not encoded:
+        # Ephemeral test-key workflows (test-build.yml) supply their own temporary
+        # keystore and only need the pinned game input from this script.
+        print('No signing key supplied; skipping keystore decode.')
+        return
     key=Path(os.environ['PGRAZOR_KEYSTORE']);key.parent.mkdir(parents=True,exist_ok=True)
-    key.write_bytes(base64.b64decode(os.environ['PGRAZOR_KEYSTORE_BASE64'],validate=True))
+    key.write_bytes(base64.b64decode(encoded,validate=True))
 if __name__=='__main__': main()
