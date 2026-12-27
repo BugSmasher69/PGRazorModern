@@ -46,3 +46,24 @@ jobs:
           path: dist/PGRazor-source-tools.zip
           if-no-files-found: error
           retention-days: 14
+      # Test build only: the compile step above auto-generates an ephemeral local
+      # development keystore (pgrazor/build/pgrazor-development.jks) because this
+      # workflow never sets PGRAZOR_KEYSTORE or any signing secret. Upload that
+      # test-signed preview APK as a short-lived artifact, then explicitly delete
+      # the test keystore. The runner is destroyed when the job ends, so the key
+      # cannot persist or be reused for a later build.
+      - name: Upload test-signed preview APK
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: PGRazor-test-preview-apk
+          path: pgrazor/build/pgrazor-preview.apk
+          if-no-files-found: error
+          retention-days: 7
+      - name: Delete ephemeral test signing key
+        if: always()
+        shell: pwsh
+        run: |
+          $keystore = 'pgrazor/build/pgrazor-development.jks'
+          if (Test-Path -LiteralPath $keystore) {
+            Remove-Item -LiteralPath $keystore -Force
+          }

@@ -125,7 +125,9 @@ public final class Pad {
         private final Path star=badgeStar();
         RazorIcon(Context c){super(c);setContentDescription("Open PGRazor settings. Drag to reposition.");setFocusable(true);setClickable(true);}
         // The badge SVG's white star path, translated from its cubic segments to Path calls.
-        private static Path badgeStar(){
+        // (Non-static: this project compiles at Java 8 source level, where inner classes
+        //  may only declare static constant variables.)
+        private Path badgeStar(){
             Path star=new Path();
             star.moveTo(35.5f,57.4f);star.lineTo(26.3f,71.4f);
             star.cubicTo(25.3f,73.4f,27.4f,75.1f,29f,74.2f);star.lineTo(43.1f,65f);star.lineTo(48.4f,90.4f);
