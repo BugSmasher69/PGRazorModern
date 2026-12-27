@@ -13,6 +13,11 @@ permissions:
 
 jobs:
   build:
+    # The pinned game input is a draft-release asset; reading it requires push
+    # access (same as release.yml). The token is scoped to this run, discarded
+    # afterwards, and this workflow never publishes anything.
+    permissions:
+      contents: write
     runs-on: windows-latest
     timeout-minutes: 60
     defaults:
