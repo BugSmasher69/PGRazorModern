@@ -1,0 +1,136 @@
+name: Android test build (temporary signing key)
+
+# Manual-only test build: builds the playable non-root APK and the Root
+# installer/module exactly like release.yml, but signs them with a temporary
+# key generated fresh on this runner (never a repository secret). The key
+# lives only under RUNNER_TEMP, is explicitly deleted after the build, and
+# disappears with the runner. Nothing is published as a GitHub release.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      PGRAZOR_BUILD_TOOLS: 36.0.0
+      PGRAZOR_ANDROID_PLATFORM: android-36
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
+        with:
+          packages: platform-tools
+          log-accepted-android-sdk-licenses: false
+      - name: Install Android SDK
+        run: sdkmanager "platforms;android-36" "build-tools;36.0.0" "sources;android-36" "ndk;27.3.13750724" "ndk;29.0.14206865"
+      - name: Install native build tools
+        run: python -m pip install "cmake==4.4.4" "ninja==1.13.2"
+      - name: Configure pinned native prerequisites
+        run: |
+          $sdkRoot = $env:ANDROID_SDK_ROOT
+          if (!$sdkRoot) { $sdkRoot = $env:ANDROID_HOME }
+          if (!$sdkRoot) { throw 'Android SDK root was not configured' }
+          $gameplayNdk = Join-Path $sdkRoot 'ndk/27.3.13750724'
+          $artNdk = Join-Path $sdkRoot 'ndk/29.0.14206865'
+          foreach ($ndkPath in @($gameplayNdk, $artNdk)) {
+            if (!(Test-Path -LiteralPath (Join-Path $ndkPath 'source.properties'))) { throw "Missing pinned NDK: $ndkPath" }
+          }
+          $nativeDeps = Join-Path $env:RUNNER_TEMP 'pgrazor-native-deps'
+          Add-Content -LiteralPath $env:GITHUB_ENV -Encoding utf8 -Value @(
+            "ANDROID_SDK_ROOT=$sdkRoot",
+            "ANDROID_NDK_HOME=$gameplayNdk",
+            "PGRAZOR_ART_NDK=$artNdk",
+            "PGRAZOR_NATIVE_DEPS=$nativeDeps"
+          )
+      - name: Prepare and verify pinned native sources
+        run: |
+          python -B tools/prepare_native.py --download
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -B pgrazor/art_build.py --check
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Prepare pinned DEX test dependencies
+        run: python -c "import sys; sys.path.insert(0, 'pgrazor'); import dex_bridges; dex_bridges.dependencies(download=True)"
+      - run: python -B tools/check.py
+      - name: Configure temporary signing path
+        run: Add-Content -LiteralPath $env:GITHUB_ENV -Value "PGRAZOR_KEYSTORE=$env:RUNNER_TEMP\pgrazor-test-signing.jks"
+      - name: Configure test build version
+        run: |
+          $version = (Get-Content -LiteralPath pgrazor/VERSION -Raw).Trim()
+          if ($version -notmatch '^v?[0-9]+\.[0-9]+\.[0-9]+(?:-[A-Za-z0-9.-]+)?$') { throw "Invalid VERSION file value: $version" }
+          $tag = 'v' + $version.TrimStart('v')
+          Add-Content -LiteralPath $env:GITHUB_ENV -Value @(
+            "PGRAZOR_VERSION=$tag",
+            "PGRAZOR_TEST_TAG=$tag"
+          )
+      - name: Fetch private game input (no signing secret)
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PGRAZOR_INPUT_URL: ${{ secrets.PGRAZOR_INPUT_URL }}
+        run: python -B tools/private_input.py
+      - name: Generate temporary signing key
+        run: |
+          $alias = 'pgrazor-test'
+          $password = [Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))
+          Write-Host "::add-mask::$password"
+          keytool -genkeypair -keystore $env:PGRAZOR_KEYSTORE -storepass $password -keypass $password -alias $alias -keyalg RSA -keysize 2048 -validity 3650 -dname "CN=PGRazor Test Build"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Add-Content -LiteralPath $env:GITHUB_ENV -Value @(
+            "PGRAZOR_KEY_ALIAS=$alias",
+            "PGRAZOR_STORE_PASSWORD=$password",
+            "PGRAZOR_KEY_PASSWORD=$password"
+          )
+      - name: Build playable package (non-root)
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python -B pgrazor/nonroot.py --apk pgrazor/input/game.apkm --google-browser-login
+      - name: Produce single installable APK
+        run: |
+          $candidate = Get-ChildItem -LiteralPath pgrazor/build/nonroot -Directory | Sort-Object Name -Descending | Select-Object -First 1
+          if (!$candidate) { throw 'Non-root package run is missing' }
+          python -B pgrazor/release_apk.py --run $candidate.FullName --output dist/release
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Build rooted installer and manual module (root)
+        # Keep this after release_apk.py: rooted.py appends both Root checksums.
+        run: python -B pgrazor/rooted.py pgrazor/input/game.apkm --skip-build --download --output dist/release
+      - name: Verify all three test downloads
+        run: |
+          python -B tools/verify_release.py dist/release --tag $env:PGRAZOR_TEST_TAG
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: PGRazor-test-android
+          path: |
+            dist/release/PGRazor.apk
+            dist/release/PGRazor-Root.apk
+            dist/release/PGRazor-Root-module.zip
+            dist/release/root-build-info.json
+            dist/release/SHA256SUMS.txt
+            dist/release/build-info.json
+          if-no-files-found: error
+          retention-days: 7
+      - name: Remove temporary signing key
+        if: always()
+        run: |
+          if (!$env:PGRAZOR_KEYSTORE) { exit 0 }
+          $keyPath = [IO.Path]::GetFullPath($env:PGRAZOR_KEYSTORE)
+          $tempRoot = [IO.Path]::GetFullPath($env:RUNNER_TEMP).TrimEnd('\') + '\'
+          if (!$keyPath.StartsWith($tempRoot, [StringComparison]::OrdinalIgnoreCase)) { throw 'Key is outside runner temp' }
+          if (Test-Path -LiteralPath $keyPath) { Remove-Item -LiteralPath $keyPath -Force }
