@@ -7,6 +7,7 @@
 #include "encounter_card_art.h"
 #include "scene_cache.h"
 #include "pvp_keep.h"
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <initializer_list>
@@ -24,10 +25,14 @@
 // the game's label is never changed. The panel is a child of the CP label, so it follows the
 // label through layout and animation. Any managed failure stops the panel for the process and
 // iv_display falls back to re-texting the label.
-// In an encounter the panel is a card instead: a rounded, see-through dark fill (a pink-to-green
-// gradient when the Pokemon has a special background, with the landscape icon before the line), white
-// text, and below a thin rule the player's Candy and XL Candy for the Pokemon's family. The candy row is
-// left out whenever the counts cannot be read; that never stops the panel.
+// In an encounter the rows are inserted into the game's own encounter box instead of a card below it
+// (see place_card): the nameplate pill is the background Image under EncounterNameplate that holds
+// the name and CP labels, its RectTransform is grown to fit one more row under the CP line, and the
+// level/IV line (with the PvP and candy rows) sits inside it with no fill of its own, so name, CP
+// and the inserted rows are the one box. Hiding the panel restores the pill's original rect. Only
+// when no such pill can be found does the panel keep its own rounded, see-through dark fill (a
+// pink-to-green gradient when the Pokemon has a special background, with the landscape icon before
+// the line). The candy row is left out whenever the counts cannot be read; that never stops the panel.
 namespace {
 struct Failure {const char *where;};
 void require(bool ok,const char *where){if(!ok)throw Failure{where};}
@@ -976,10 +981,13 @@ void add_candy_pieces(Line &l){
 }
 // The card's fill: the 9-sliced rounded sprite, dark and see-through, or the pink-to-green gradient for a
 // special background. The corner radius follows the card's height (pixelsPerUnitMultiplier scales the
-// slice border, which is in sprite pixels at 100 per unit).
-void style_card(const Line &l,bool background,float height,int font,const float *tone){
+// slice border, which is in sprite pixels at 100 per unit). When the rows sit inside the game's own
+// nameplate pill (merged), the pill is the box, so this fill is fully transparent: a fill of our own
+// would read as a second, separate box inside it.
+void style_card(const Line &l,bool background,float height,int font,const float *tone,bool merged=false){
  void *image_type[]={class_type("UnityEngine.UI","Image")};
  void *image=invoke(get_component,call(l.panel,"get_transform"),image_type);require(image,"card image");
+ if(merged){set_color(image,0.f,0.f,0.f,0.f);return;}
  // Without the card art (it could not be made) the fill is a plain rectangle in the same colors.
  static bool art_off=false;
  if(!art_off){
@@ -998,13 +1006,15 @@ void style_card(const Line &l,bool background,float height,int font,const float 
  float multiplier=float(pgr_encounter_card_art::card_border)*reference/(100.f*radius);
  if(void *m=optional_method(image,"set_pixelsPerUnitMultiplier",1)){void *a[]={&multiplier};invoke(m,image,a);}
 }
-// The game's nameplate pill ("(ball) Meowth / CP 54"), as a rectangle in the CP label's local space, so
-// the card can hang directly under it at the same width and read as its continuation. The pill is the
-// largest active, visible Image under the EncounterNameplate whose rectangle holds the centers of both
-// the name and the CP labels (and is not part of the card). Without one, the rectangle around the two
-// labels, padded, stands in. ok=false when not even the labels can be measured: the card then hangs
-// under the CP label as before.
-struct Plate {bool ok=false,from_image=false;float l=0,r=0,b=0,t=0;float color[4]={0,0,0,0};};
+// The game's nameplate pill ("(ball) Meowth / CP 54", the encounter box), as a rectangle in the CP
+// label's local space, so the encounter rows can be inserted into it at its width (and the pill
+// grown to hold them, pill_grow below). The pill is the largest active, visible Image under the
+// EncounterNameplate whose rectangle holds the centers of both the name and the CP labels (and is
+// not part of the card); its RectTransform is kept in `pill` so place_card can edit the game's box
+// itself rather than overlaying a separate card. Without an Image, the rectangle around the two
+// labels, padded, stands in (from_image=false, nothing to grow). ok=false when not even the labels
+// can be measured: the card then hangs under the CP label as before.
+struct Plate {bool ok=false,from_image=false;float l=0,r=0,b=0,t=0;float color[4]={0,0,0,0};void *pill=nullptr;};
 bool plate_announced=false;
 // The four world corners of a UI component's RectTransform, in `local`'s space: x/y min and max.
 bool local_rect(void *component,void *local,float out[4]){
@@ -1069,20 +1079,131 @@ Plate find_plate(void *cp_text,void *panel,int font,const float cp_glyphs[4]){
    auto holds=[&](const float p[2]){return p[0]>=r[0]&&p[0]<=r[1]&&p[1]>=r[2]&&p[1]<=r[3];};
    if(!holds(cp_c)||(have_name&&!holds(name_c)))continue;
    if(w<labels_w*0.8f||w>labels_w*3.f+font*6.f||h>labels_h*4.f+font*4.f)continue;  // not a full-screen layer
-   if(w*h>best_area){best_area=w*h;out.ok=true;out.from_image=true;out.l=r[0];out.r=r[1];out.b=r[2];out.t=r[3];std::memcpy(out.color,c,sizeof(c));}
+   if(w*h>best_area){best_area=w*h;out.ok=true;out.from_image=true;out.l=r[0];out.r=r[1];out.b=r[2];out.t=r[3];std::memcpy(out.color,c,sizeof(c));out.pill=t;}
   }
  }
  if(!out.ok&&labels_w>0){out.ok=true;out.l=labels[0]-font*0.9f;out.r=labels[1]+font*0.9f;out.b=labels[2]-font*0.3f;out.t=labels[3]+font*0.3f;}
  if(out.ok&&!plate_announced){
   plate_announced=true;char msg[160];
-  std::snprintf(msg,sizeof(msg),"Card under nameplate (%s, %.0fx%.0f)",out.from_image?"pill":"labels",out.r-out.l,out.t-out.b);
+  std::snprintf(msg,sizeof(msg),"Card inside nameplate (%s, %.0fx%.0f)",out.from_image?"pill":"labels",out.r-out.l,out.t-out.b);
   status("plate",msg);
  }
  return out;
 }
+// ---- growing the game's nameplate pill -------------------------------------------------------------
+// The encounter rows go inside the game's own pill (the encounter box holding the name and CP), not
+// under it: place_card asks for the pill to be made taller (and wider, when a row is wider than the
+// pill) by the amount the rows overhang it, and on hide the pill is restored to the rect it had
+// before. The pill's native sizeDelta/anchoredPosition are snapshotted once (under a GC root, the
+// only state kept between shows) together with the size and position delta we applied, so a later
+// show can tell our grown pill from one the game itself reset or resized: a pill already back at its
+// native size needs no restore, and one at some other size is left to the game. Growth keeps the
+// pill's top edge (for height) and centre (for width) where they were, whatever its pivot is, by
+// moving its anchoredPosition by the matching fraction of the growth. A pill whose size is driven
+// by a ContentSizeFitter or a parent LayoutGroup would undo a manual resize, so those are left
+// alone (the panel then keeps its own fill as before). Any failure turns pill editing off for the
+// process and never stops the panel.
+struct PillEdit {
+ uintptr_t root=0;             // GC root of the pill RectTransform we grew
+ float native_size[2]={0,0};   // its sizeDelta before we touched it
+ float grown[2]={0,0};         // the sizeDelta we last applied
+ float delta[2]={0,0};         // anchoredPosition change our growth applied (undone on restore)
+ bool active=false;
+} pill_edit;
+bool pill_off=false;
+bool approx(float a,float b){return std::fabs(a-b)<=2.f;}
+void read_v2(void *o,const char *getter,float out[2]){
+ void *v=call(o,getter);require(v,getter);
+ std::memcpy(out,fn<void*(*)(void*)>(boot.runtime.object_unbox)(v),sizeof(float)*2);
+}
+void *pill_target(){return pill_edit.root?fn<void*(*)(uintptr_t)>(boot.runtime.gchandle_get_target)(pill_edit.root):nullptr;}
+void pill_drop(){
+ if(pill_edit.root)fn<void(*)(uintptr_t)>(boot.runtime.gchandle_free)(pill_edit.root);
+ pill_edit=PillEdit{};
+}
+// Undoes pill_grow on the pill we grew (its size back to native, its position by the delta we
+// applied, leaving any movement the game itself made since in place). Never throws.
+void pill_restore(){
+ if(!pill_edit.active)return;
+ try{
+  void *pill=pill_target();
+  if(pill){
+   float size[2];read_v2(pill,"get_sizeDelta",size);
+   if(approx(size[0],pill_edit.grown[0])&&approx(size[1],pill_edit.grown[1])){
+    float pos[2];read_v2(pill,"get_anchoredPosition",pos);
+    set_vector(pill,"set_sizeDelta",pill_edit.native_size[0],pill_edit.native_size[1]);
+    set_vector(pill,"set_anchoredPosition",pos[0]-pill_edit.delta[0],pos[1]-pill_edit.delta[1]);
+   }
+  }
+ }catch(...){}
+ pill_drop();
+}
+// True when the pill's rect is owned by a fitter/layout group and a manual resize would be undone.
+bool pill_layout_driven(void *pill){
+ void *fitter[]={class_type("UnityEngine.UI","ContentSizeFitter")};
+ if(invoke(get_component,pill,fitter))return true;
+ void *parent=call(pill,"get_parent");if(!parent)return false;
+ void *group[]={class_type("UnityEngine.UI","LayoutGroup")};
+ if(!invoke(get_component,parent,group))return false;
+ void *elem[]={class_type("UnityEngine.UI","LayoutElement")};
+ return invoke(get_component,pill,elem)!=nullptr;
+}
+// Grows the pill by (extra_w, extra_h) beyond its current rect, keeping its top edge and centre
+// fixed. False (with the pill restored) when it cannot be edited; place_card then keeps the card
+// fill. Extra amounts are measured against the pill as found by find_plate, so re-placing the same
+// rows after the first growth measures no further overhang and grows nothing more.
+bool pill_grow(void *pill,float extra_w,float extra_h){
+ if(pill_off||!pill)return false;
+ if(extra_w<0)extra_w=0;
+ if(extra_h<0)extra_h=0;
+ try{
+  if(pill_layout_driven(pill)){
+   pill_off=true;status("plate","Nameplate pill is layout-driven; card kept");return false;
+  }
+  if(pill_edit.active){
+   if(pill_target()!=pill){
+    pill_drop();  // a different pill than the one we grew: its snapshot is stale
+   }else{
+    float size[2];read_v2(pill,"get_sizeDelta",size);
+    if(approx(size[0],pill_edit.grown[0])&&approx(size[1],pill_edit.grown[1])){
+     // Still exactly the pill we grew: the snapshot is valid.
+    }else if(approx(size[0],pill_edit.native_size[0])&&approx(size[1],pill_edit.native_size[1])){
+     // The game reset its own pill under us: nothing of ours is applied any more.
+     pill_edit.grown[0]=pill_edit.native_size[0];pill_edit.grown[1]=pill_edit.native_size[1];
+     pill_edit.delta[0]=pill_edit.delta[1]=0;
+    }else{
+     pill_drop();  // the game resized it itself: the current rect is the new native one
+    }
+   }
+  }
+  float size[2],pos[2],pivot[2];
+  read_v2(pill,"get_sizeDelta",size);read_v2(pill,"get_anchoredPosition",pos);read_v2(pill,"get_pivot",pivot);
+  if(!pill_edit.active){
+   pill_edit.root=fn<uintptr_t(*)(void*,int)>(boot.runtime.gchandle_new)(pill,0);require(pill_edit.root,"nameplate pill root");
+   pill_edit.native_size[0]=size[0];pill_edit.native_size[1]=size[1];
+   pill_edit.grown[0]=size[0];pill_edit.grown[1]=size[1];pill_edit.delta[0]=pill_edit.delta[1]=0;
+   pill_edit.active=true;
+  }
+  const float dx=-(0.5f-pivot[0])*extra_w,dy=-(1.f-pivot[1])*extra_h;
+  const float new_size[2]={size[0]+extra_w,size[1]+extra_h},new_pos[2]={pos[0]+dx,pos[1]+dy};
+  // Recorded before the setters, so a failure between them still restores the native rect.
+  pill_edit.grown[0]=new_size[0];pill_edit.grown[1]=new_size[1];
+  pill_edit.delta[0]+=dx;pill_edit.delta[1]+=dy;
+  set_vector(pill,"set_sizeDelta",new_size[0],new_size[1]);
+  set_vector(pill,"set_anchoredPosition",new_pos[0],new_pos[1]);
+  return true;
+ }catch(const Failure &f){
+  pill_off=true;pill_restore();status("plate",std::string("Nameplate pill not resized: ")+f.where);
+ }catch(...){
+  pill_off=true;pill_restore();status("plate","Nameplate pill not resized: native failure");
+ }
+ return false;
+}
+
 // The card's rows from the top: [background icon] line; the PvP crests and ranks (format 4); a rule and
-// the candy row. Hung directly under the game's nameplate pill at its width (find_plate), or under the
-// CP label's glyphs when the nameplate cannot be measured.
+// the candy row. Inserted inside the game's nameplate pill at its width (find_plate), growing the
+// pill by whatever the rows overhang, or under the CP label's glyphs when the nameplate cannot be
+// measured.
 void place_card(void *cp_text,const Line &l,const bool shown[3],bool background,bool candy,bool game){
  const int label_font=unbox<int>(call(cp_text,"get_fontSize"));
  int font=int(label_font*0.5f);if(font<10)font=10;if(font>40)font=40;
@@ -1156,19 +1277,28 @@ void place_card(void *cp_text,const Line &l,const bool shown[3],bool background,
   at+=candy_icon+candy_gap;
   put(l.xl_text,at+count_w[1]*0.5f,cy,count_w[1]+2,line_h);
  }
- style_card(l,background,height,font,plate.from_image?plate.color:nullptr);
+ // Inside the game's pill when the pill can be grown (or already holds the rows): the pill is the
+ // box, so the panel gets no fill of its own. Measured against the pill as found, which on a
+ // re-place is the pill we already grew, so growth is never applied twice.
+ bool merged=false;
+ if(plate.ok&&plate.from_image&&plate.pill){
+  const float card_bottom=glyphs_local[2]-font*0.25f-height;
+  const float extra_h=plate.b-(card_bottom-pad_y),extra_w=width-(plate.r-plate.l);
+  merged=(extra_h<=0&&extra_w<=0)||pill_grow(plate.pill,extra_w,extra_h);
+ }
+ style_card(l,background,height,font,plate.from_image?plate.color:nullptr,merged);
  void *panel_transform=call(l.panel,"get_transform");
  set_vector(panel_transform,"set_pivot",0.5f,1.f);set_vector(panel_transform,"set_sizeDelta",width,height);
  if(plate.ok){
   // Anchored at the label's pivot, so the anchored position is in the label's local space.
-  // The card is placed INSIDE the game's nameplate pill (Box 1): its top edge rests just under the
-  // CP glyphs and it spans the pill's width, so the Lv / IV / candy row reads as part of the native
-  // encounter box rather than as a separate card hanging below it. The card's own fill, text and
-  // candy row keep their existing design -- only the orientation within the single native box changes.
+  // The rows are INSIDE the game's nameplate pill: the panel's pivot is its top edge (set above),
+  // so its anchored position is that top edge, a hair under the CP glyphs, centred on the pill and
+  // spanning its width (grown above when the rows are wider). The pill, not this panel, is the box
+  // the name, CP and these rows all sit in.
   float pivot[2];std::memcpy(pivot,fn<void*(*)(void*)>(boot.runtime.object_unbox)(call(call(cp_text,"get_transform"),"get_pivot")),sizeof(pivot));
   set_vector(panel_transform,"set_anchorMin",pivot[0],pivot[1]);set_vector(panel_transform,"set_anchorMax",pivot[0],pivot[1]);
-  const float gap=font*0.25f;  // a hair of space between the CP text and the card's top edge
-  set_vector(panel_transform,"set_anchoredPosition",(plate.l+plate.r)*0.5f,glyphs_local[2]-gap-height);
+  const float gap=font*0.25f;  // a hair of space between the CP text and the rows' top edge
+  set_vector(panel_transform,"set_anchoredPosition",(plate.l+plate.r)*0.5f,glyphs_local[2]-gap);
  }else{
   set_vector(panel_transform,"set_anchorMin",ax,ay);set_vector(panel_transform,"set_anchorMax",ax,ay);
   set_vector(panel_transform,"set_anchoredPosition",x,glyph_bottom-font*0.25f);
@@ -1229,8 +1359,8 @@ bool show(bool owned,void *cp_text,int32_t level_half,int atk,int def,int sta,co
   if(!announced||(owned&&!announced_owned)){announced=true;if(owned)announced_owned=true;
    status("ready",std::string("IV panel shown (")+class_name(cp_text)+(owned?anchor!=cp_text?", above name":", above CP":"")+")");}
   return true;
- }catch(const Failure &f){faulted=true;status("error",std::string("IV panel stopped: ")+f.where);}
- catch(...){faulted=true;status("error","IV panel stopped: native failure");}
+ }catch(const Failure &f){faulted=true;pill_restore();status("error",std::string("IV panel stopped: ")+f.where);}
+ catch(...){faulted=true;pill_restore();status("error","IV panel stopped: native failure");}
  return false;
 }
 void hide(void *cp_text){
@@ -1238,6 +1368,7 @@ void hide(void *cp_text){
  struct Guard{Guard(){busy=true;}~Guard(){busy=false;}}guard;
  // A candy color request still loading for this card is given back; the next card asks again.
  card_tint_wait=false;drop_pending();mirror_until=0;
+ pill_restore();  // the game's nameplate pill goes back to its own rect (never throws)
  try{
   for(void *anchor:{cp_text,name_label(cp_text)}){
    if(!anchor)continue;

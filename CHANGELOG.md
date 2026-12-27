@@ -13,6 +13,7 @@
 
 ### Improvements & fixes
 
+- **Encounter IVs** now sit inside the game's own nameplate box with the name and CP, instead of a separate card below it. The box grows to hold the level, IVs and Candy counts, and returns to its normal size when the overlay is off.
 - **Rare Candy Farm** now displays quests in the selected order; settings search and the website guide also cover the frame-rate options and Rare Candy.
 - More **PGRazor windows** now pick up where you left off after switching apps, including your scroll position, selections and unsaved edits.
 - **Quick menu** customization now shows each shortcut’s icon and lets you choose how many rows to display before scrolling. Light Acrylic menus have better contrast.

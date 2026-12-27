@@ -335,8 +335,10 @@ const void *pgrazor_iv_display_api(uint32_t version);
 
 #ifdef __cplusplus
 // Optional light-panel IV line (iv_panel.cpp). When registered, an applied overlay is shown as
-// a separate "Lv .. · IV ..%" line on a soft off-white panel under the game's CP label (the
-// storage list style) instead of re-texting the label. Both calls run on the owner thread
+// a "Lv .. · IV ..%" line on a soft off-white panel under the game's CP label (the storage list
+// style) instead of re-texting the label; in encounters the line (with its PvP and candy rows) is
+// instead inserted inside the game's own nameplate pill, which is grown to hold it and restored
+// on hide, so the encounter box is the one box. Both calls run on the owner thread
 // with a live, caller-rooted UnityEngine.UI.Text. show() returning false (the panel cannot be
 // built) falls back to the label rewrite for that record. Unregistered (fixtures) = rewrite.
 struct PgrIvPanelHooks {
