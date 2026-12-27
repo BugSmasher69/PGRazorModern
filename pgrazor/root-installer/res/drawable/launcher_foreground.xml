@@ -1,14 +1,16 @@
-<!-- Geometry and colors from branding/pgrazor.svg, inset into the adaptive-icon safe area. -->
+<!-- Geometry and colors from branding/pgrazor.svg (Premium Badge 3), inset into the adaptive-icon safe area.
+     The installer is packaged with aapt, which cannot compile gradient vectors, so the disc uses the
+     gradient midpoint (#12a483 to #169eca averaged) as a solid fill; shapes match the badge exactly. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp"
     android:viewportWidth="108" android:viewportHeight="108">
-    <group android:scaleX="1.35" android:scaleY="1.35"
-        android:translateX="21.6" android:translateY="21.6">
-        <path android:fillColor="#141b25"
-            android:pathData="M24,1 A23,23 0,1 1,24,47 A23,23 0,1 1,24,1 Z" />
-        <path android:fillColor="#00000000" android:strokeColor="#45e1ba" android:strokeWidth="1.5"
-            android:pathData="M24,2 A22,22 0,1 1,24,46 A22,22 0,1 1,24,2 Z" />
-        <path android:fillColor="#45e1ba"
-            android:pathData="M13,11 H29 L36,18 L29,26 L36,37 H26 L19,26 V37 H12 L17,19 H24 L23,22 H27 L30,18 L27,16 H12 Z" />
+    <group android:scaleX="0.77" android:scaleY="0.77"
+        android:translateX="15.5" android:translateY="15.2">
+        <path android:fillColor="#1a1a1c"
+            android:pathData="M30,0 H70 A30,30 0 0 1 100,30 V71 A30,30 0 0 1 70,101 H30 A30,30 0 0 1 0,71 V30 A30,30 0 0 1 30,0 Z" />
+        <path android:fillColor="#14a1a6"
+            android:pathData="M10,50.4 A40,40 0 1,1 90,50.4 A40,40 0 1,1 10,50.4 Z" />
+        <path android:fillColor="#ffffff"
+            android:pathData="M35.5,57.4 L26.3,71.4 C25.3,73.4 27.4,75.1 29,74.2 L43.1,65 L48.4,90.4 C48.9,90.4 49.5,90.4 50,90.4 C50.5,90.4 51.1,90.4 51.6,90.4 L57.3,65 L71,74 C73.3,75.1 74.6,73.3 74,71.8 L64.6,57.3 L90,52 C90,51.5 90,50.9 90,50.4 C90,49.9 90,49.3 90,48.8 L64.6,43.5 L73.8,29.4 C74.6,27.4 72.7,25.8 71,26.7 L57,35.8 L51.6,10.4 C51.1,10.4 50.5,10.4 50,10.4 C49.5,10.4 48.9,10.4 48.4,10.4 L43.1,35.9 L29,26.6 C27.1,25.7 25.4,27.5 26.2,29.4 L35.5,43.4 L10,48.8 C10,49.3 10,49.9 10,50.4 C10,50.9 10,51.4 10,51.9 L35.5,57.4 Z" />
     </group>
 </vector>

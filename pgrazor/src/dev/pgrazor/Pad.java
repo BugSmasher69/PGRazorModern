@@ -118,14 +118,38 @@ public final class Pad {
     }
     private final class RazorIcon extends View {
         private final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
+        // Premium Badge 3 artwork (branding/pgrazor.svg), drawn in the badge's own 100x101 space and
+        // scaled to the view in onDraw: dark rounded square, teal-to-blue gradient disc, white 8-point star.
+        // The gradient is defined in that same local space, so it scales with the canvas transform.
+        private final LinearGradient badgeGradient=new LinearGradient(21.5f,78.7f,78.5f,22.2f,0xff12a483,0xff169eca,Shader.TileMode.CLAMP);
+        private final Path star=badgeStar();
         RazorIcon(Context c){super(c);setContentDescription("Open PGRazor settings. Drag to reposition.");setFocusable(true);setClickable(true);}
-        protected void onDraw(Canvas c){super.onDraw(c);float scale=Math.min(getWidth(),getHeight())/48f;c.save();c.scale(scale,scale);
-            paint.setStyle(Paint.Style.FILL);paint.setColor(surface());c.drawCircle(24,24,22.5f,paint);
-            paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(1.3f);paint.setColor(Theme.border());c.drawCircle(24,24,22.1f,paint);
-            paint.setStyle(Paint.Style.FILL);paint.setColor(ink());
-            Path r=new Path();r.moveTo(13,11);r.lineTo(29,11);r.lineTo(36,18);r.lineTo(29,26);r.lineTo(36,37);r.lineTo(26,37);r.lineTo(19,26);r.lineTo(19,37);r.lineTo(12,37);r.lineTo(17,19);r.lineTo(24,19);r.lineTo(23,22);r.lineTo(27,22);r.lineTo(30,18);r.lineTo(27,16);r.lineTo(12,16);r.close();c.drawPath(r,paint);
+        // The badge SVG's white star path, translated from its cubic segments to Path calls.
+        private static Path badgeStar(){
+            Path star=new Path();
+            star.moveTo(35.5f,57.4f);star.lineTo(26.3f,71.4f);
+            star.cubicTo(25.3f,73.4f,27.4f,75.1f,29f,74.2f);star.lineTo(43.1f,65f);star.lineTo(48.4f,90.4f);
+            star.cubicTo(48.9f,90.4f,49.5f,90.4f,50f,90.4f);star.cubicTo(50.5f,90.4f,51.1f,90.4f,51.6f,90.4f);
+            star.lineTo(57.3f,65f);star.lineTo(71f,74f);
+            star.cubicTo(73.3f,75.1f,74.6f,73.3f,74f,71.8f);star.lineTo(64.6f,57.3f);star.lineTo(90f,52f);
+            star.cubicTo(90f,51.5f,90f,50.9f,90f,50.4f);star.cubicTo(90f,49.9f,90f,49.3f,90f,48.8f);
+            star.lineTo(64.6f,43.5f);star.lineTo(73.8f,29.4f);
+            star.cubicTo(74.6f,27.4f,72.7f,25.8f,71f,26.7f);star.lineTo(57f,35.8f);star.lineTo(51.6f,10.4f);
+            star.cubicTo(51.1f,10.4f,50.5f,10.4f,50f,10.4f);star.cubicTo(49.5f,10.4f,48.9f,10.4f,48.4f,10.4f);
+            star.lineTo(43.1f,35.9f);star.lineTo(29f,26.6f);
+            star.cubicTo(27.1f,25.7f,25.4f,27.5f,26.2f,29.4f);star.lineTo(35.5f,43.4f);star.lineTo(10f,48.8f);
+            star.cubicTo(10f,49.3f,10f,49.9f,10f,50.4f);star.cubicTo(10f,50.9f,10f,51.4f,10f,51.9f);
+            star.lineTo(35.5f,57.4f);star.close();
+            return star;
+        }
+        protected void onDraw(Canvas c){super.onDraw(c);float scale=Math.min(getWidth(),getHeight())/101f;c.save();
+            c.translate((getWidth()-100f*scale)/2f,(getHeight()-101f*scale)/2f);c.scale(scale,scale);
+            paint.setShader(null);paint.setStyle(Paint.Style.FILL);paint.setColor(0xff1a1a1c);
+            c.drawRoundRect(0f,0f,100f,101f,30f,30f,paint);
+            paint.setShader(badgeGradient);c.drawCircle(50f,50.4f,40f,paint);
+            paint.setShader(null);paint.setColor(Color.WHITE);c.drawPath(star,paint);
             // Status dot: the launcher doubles as a quiet "spoofing on" indicator.
-            paint.setColor(Control.desiredEnabled()?accent():Theme.faint());c.drawCircle(38,38,3.6f,paint);
+            paint.setColor(Control.desiredEnabled()?accent():Theme.faint());c.drawCircle(80f,81f,7f,paint);
             c.restore();}
     }
 
