@@ -9,8 +9,11 @@ publish = false
 [lib]
 name = "pgr_evolution_policy"
 # staticlib: linked into libpgrazor-core.so by CMake (symbols stay local
-# behind pgrazor/native/pgrazor.map). rlib: used by `cargo test` on the host.
-crate-type = ["staticlib", "rlib"]
+# behind pgrazor/native/pgrazor.map). cdylib: not used by the app; cargo-ndk
+# refuses to copy artifacts for non-cdylib crates, so it exists to satisfy
+# cargo-ndk (the shipped artifact is the staticlib, copied out of target/).
+# rlib: used by `cargo test` on the host.
+crate-type = ["staticlib", "cdylib", "rlib"]
 
 # Release settings for the Android staticlib. Host tests run in the debug
 # profile, where panics unwind and libtest works as usual.

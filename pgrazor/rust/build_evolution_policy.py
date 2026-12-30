@@ -28,6 +28,11 @@ PGRAZOR_ROOT = SCRIPT_DIR.parent
 CRATE_DIR = SCRIPT_DIR / "pgr-evolution-policy"
 LIB_NAME = "libpgr_evolution_policy.a"
 SUPPORTED_ABIS = ("arm64-v8a", "x86_64")
+# cargo-ndk ABI name -> Rust target triple (for locating the built .a).
+TRIPLE_BY_ABI = {
+    "arm64-v8a": "aarch64-linux-android",
+    "x86_64": "x86_64-linux-android",
+}
 
 sys.path.insert(0, str(PGRAZOR_ROOT))
 import native_build  # noqa: E402
@@ -73,8 +78,24 @@ def build(abis, output_dir, ndk, offline=False):
 
     env = dict(os.environ)
     env["ANDROID_NDK_HOME"] = str(ndk)
+    # Keep cargo-ndk quiet on machines where ANDROID_NDK_ROOT points at a
+    # different (preinstalled) NDK than the pinned one we resolved.
+    env["ANDROID_NDK_ROOT"] = str(ndk)
     print("+", " ".join(command), flush=True)
     subprocess.run(command, cwd=str(CRATE_DIR), env=env, check=True)
+
+    # cargo-ndk copies cdylib artifacts to the output directory; the
+    # staticlib we actually ship stays under target/. Copy it next to the
+    # per-ABI location CMake expects.
+    for abi in abis:
+        built = CRATE_DIR / "target" / TRIPLE_BY_ABI[abi] / "release" / LIB_NAME
+        if not built.is_file():
+            raise RuntimeError(
+                "cargo build did not produce the expected staticlib: "
+                + str(built))
+        dest = output_dir / abi / LIB_NAME
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(built, dest)
 
     results = {}
     for abi in abis:
