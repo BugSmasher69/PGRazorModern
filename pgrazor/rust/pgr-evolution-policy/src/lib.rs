@@ -670,6 +670,9 @@ pub extern "C" fn pgr_evo_budget_candy_used(
 }
 
 /// Reserved items for `item`; see `pgr_evo_budget_candy_used`.
+///
+/// # Safety
+/// Same contract as `pgr_evo_budget_candy_used`.
 #[no_mangle]
 pub extern "C" fn pgr_evo_budget_item_used(
     budget: *const PgrEvoBudget,
