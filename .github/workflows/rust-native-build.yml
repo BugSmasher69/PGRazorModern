@@ -97,11 +97,14 @@ jobs:
           cargo install cargo-ndk
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo ndk --version
-      - name: Test Rust policy (host tests and Clippy)
+      - name: Test Rust policy (cargo test)
         working-directory: pgrazor/rust/pgr-evolution-policy
         run: |
           cargo test
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Lint Rust policy (Clippy)
+        working-directory: pgrazor/rust/pgr-evolution-policy
+        run: |
           cargo clippy -- -D warnings
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Build Rust static libraries for Android

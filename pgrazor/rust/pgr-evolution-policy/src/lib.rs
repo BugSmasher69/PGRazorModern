@@ -173,7 +173,10 @@ pub mod policy {
 
     impl Budget {
         pub fn new() -> Budget {
-            Budget::default()
+            Budget {
+                candy: HashMap::new(),
+                items: HashMap::new(),
+            }
         }
 
         /// Candy already reserved for `family` (0 if none).
@@ -508,13 +511,11 @@ pub extern "C" fn pgr_evo_parse(data: *const u8, len: usize, out: *mut PgrEvoCom
     if out.is_null() {
         return 0;
     }
-    let bytes = match slice_or_none(data, len) {
-        Some(bytes) => bytes,
-        None => return 0,
+    let Some(bytes) = slice_or_none(data, len) else {
+        return 0;
     };
-    let command: Command = match policy::parse(bytes) {
-        Some(command) => command,
-        None => return 0,
+    let Some(command) = policy::parse(bytes) else {
+        return 0;
     };
     let mut tag = [0u8; 64];
     tag[..command.tag.len()].copy_from_slice(command.tag.as_bytes());
