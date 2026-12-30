@@ -123,13 +123,18 @@ runner with the same pinned setup as the Android release workflow.
 
 ## Integration path (following the repo's own migration gates)
 
-Status: step 2's wiring is landed (default OFF) and the separate GitHub
-Actions workflow below is written; steps 1–3 still need their first green run
-(on a dev machine or on Actions) plus a device/emulator for step 3.
+Status: step 2's wiring is landed (default OFF). The separate GitHub
+Actions proof build below had its first fully green run (Actions run
+52798051447): `cargo test`, Clippy, both ABI staticlibs, the baseline and
+Rust-linked `libpgrazor-core.so`, and the artifact upload all pass. What
+remains is step 3: a physical-device/emulator pass before Rust may become
+the default or enter a release APK.
 
 **GitHub Actions (no local PC needed):**
 
-- `.github/workflows/rust-native-build.yml` — manual run; mirrors the
+- `.github/workflows/rust-native-build.yml` — manual run, and also
+  auto-starts on pushes to the pilot branch (GitHub cannot manually
+  dispatch a workflow that exists only on a feature branch); mirrors the
   release workflow's pinned setup (NDK 27.3.13750724, pip CMake/Ninja,
   `prepare_native.py --download`), installs rustup + cargo-ndk, runs
   `cargo test` + Clippy, builds both ABI staticlibs, builds the default
@@ -193,7 +198,9 @@ Actions workflow below is written; steps 1–3 still need their first green run
    the pilot with `native_build.py --rust-evolution-policy` (default still
    OFF), record the `.so` size delta, and run the existing batch-evolution
    harness on a device. The Actions workflow does everything except the
-   device harness; the release workflow's opt-in input does the full APK.
+   device harness. (Wiring Rust into a full release APK is a separate,
+   later step; the proof build above produces .so files only, and the
+   signed release workflow remains untouched until then.)
 3. Only after that device pass, flip the default or port the next two or
    three smallest parser-style policies (`incense_guard`,
    `evolve_transfer`/`transfer`, `vgp`) the same way.
