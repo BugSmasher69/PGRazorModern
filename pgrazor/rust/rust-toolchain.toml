@@ -1,0 +1,8 @@
+# Pinned toolchain for every Rust crate under pgrazor/rust/.
+# rustup reads this file automatically when cargo runs inside this tree.
+# After the first green Android build, pin to the exact version that was
+# verified against the pinned NDK (android-ndk-r27d / 27.3.13750724).
+[toolchain]
+channel = "1.85.0"
+components = ["rustfmt", "clippy"]
+targets = ["aarch64-linux-android", "x86_64-linux-android"]

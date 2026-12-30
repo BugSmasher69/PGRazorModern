@@ -223,6 +223,20 @@ class SourceAndNdkTests(unittest.TestCase):
                     else:
                         os.environ[key] = value
 
+    def test_rust_evolution_lib_default_path(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            lib = (Path(tmp) / 'rust' / 'pgr-evolution-policy' /
+                   'android-jni-libs' / 'arm64-v8a' / nb.RUST_EVOLUTION_SONAME)
+            lib.parent.mkdir(parents=True)
+            lib.write_bytes(b'fixture')
+            self.assertEqual(nb.rust_evolution_lib(tmp, 'arm64-v8a'), lib.resolve())
+
+    def test_rust_evolution_lib_missing_reports_build_helper(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with self.assertRaises(RuntimeError) as ctx:
+                nb.rust_evolution_lib(tmp, 'x86_64')
+            self.assertIn('build_evolution_policy.py', str(ctx.exception))
+
     def test_build_all_requires_pilot_optin(self):
         saved = os.environ.pop(nb._PILOT_ENV, None)
         try:

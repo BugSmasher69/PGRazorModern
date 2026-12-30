@@ -50,6 +50,9 @@ EXPECTED_EXPORTS = frozenset({'JNI_OnLoad', 'pgrazor_native_api'})
 # Download opt-in. Mirror of runtime_assets' explicit-network contract.
 _DOWNLOAD_ENV = 'PGRAZOR_NATIVE_DOWNLOAD'
 _PILOT_ENV = 'PGRAZOR_NATIVE_PILOT'
+_RUST_EVOLUTION_ENV = 'PGRAZOR_RUST_EVOLUTION_POLICY'
+_RUST_EVOLUTION_LIB_DIR_ENV = 'PGRAZOR_RUST_EVOLUTION_POLICY_LIB_DIR'
+RUST_EVOLUTION_SONAME = 'libpgr_evolution_policy.a'
 _MAX_EXTRACT_BYTES = 500_000_000
 
 
@@ -422,8 +425,36 @@ def _copy_dobby_license(dobby_dir, out_dir):
     raise RuntimeError('Dobby LICENSE not found under ' + str(dobby_dir))
 
 
+def rust_evolution_lib(root, abi, rust_lib_dir=None):
+    """Locate the prebuilt Rust evolution-policy staticlib for one ABI.
+
+    The libraries are produced separately by
+    ``pgrazor/rust/build_evolution_policy.py`` (cargo-ndk) so this helper
+    stays deterministic and offline; it only validates the artifact exists.
+    """
+    if abi not in ELF_MACHINE:
+        raise RuntimeError('Unsupported ABI: ' + abi)
+    root = Path(root).resolve()
+    if rust_lib_dir is None:
+        env_dir = os.environ.get(_RUST_EVOLUTION_LIB_DIR_ENV)
+        if env_dir:
+            rust_lib_dir = Path(env_dir)
+    if rust_lib_dir is None:
+        base = root / 'rust' / 'pgr-evolution-policy' / 'android-jni-libs'
+    else:
+        base = Path(rust_lib_dir).resolve()
+    lib = base / abi / RUST_EVOLUTION_SONAME
+    if not lib.is_file():
+        raise RuntimeError(
+            'Rust evolution-policy staticlib not found: ' + str(lib) +
+            '. Build it first with: python pgrazor/rust/build_evolution_policy.py' +
+            ' (or set ' + _RUST_EVOLUTION_LIB_DIR_ENV + ' to its android-jni-libs directory).')
+    return lib
+
+
 def build_one(root, abi, download=False, ndk=None, dobby_dir=None,
-              cmake=None, ninja=None):
+              cmake=None, ninja=None, rust_evolution_policy=False,
+              rust_lib_dir=None):
     """Configure, build, strip and validate one ABI; return the stripped Path."""
     if abi not in ELF_MACHINE:
         raise RuntimeError('Unsupported ABI: ' + abi)
@@ -439,6 +470,8 @@ def build_one(root, abi, download=False, ndk=None, dobby_dir=None,
         ninja = find_build_tool('ninja')
     if dobby_dir is None:
         dobby_dir = ensure_dobby(root, download=download)
+    rust_lib = (rust_evolution_lib(root, abi, rust_lib_dir)
+                if rust_evolution_policy else None)
 
     native_build = root / 'build' / 'native'
     build_dir = native_build / 'build' / abi
@@ -451,14 +484,18 @@ def build_one(root, abi, download=False, ndk=None, dobby_dir=None,
     if not toolchain.is_file():
         raise RuntimeError('NDK CMake toolchain not found: ' + str(toolchain))
 
-    _run([cmake, '-S', source, '-B', build_dir, '-G', 'Ninja',
-          '-DCMAKE_MAKE_PROGRAM=' + str(ninja),
-          '-DCMAKE_TOOLCHAIN_FILE=' + str(toolchain),
-          '-DANDROID_ABI=' + abi,
-          '-DANDROID_PLATFORM=android-' + str(API_LEVEL),
-          '-DANDROID_STL=' + ANDROID_STL,
-          '-DCMAKE_BUILD_TYPE=Release',
-          '-DDOBBY_SOURCE_DIR=' + str(dobby_dir)])
+    cmake_args = [cmake, '-S', source, '-B', build_dir, '-G', 'Ninja',
+                  '-DCMAKE_MAKE_PROGRAM=' + str(ninja),
+                  '-DCMAKE_TOOLCHAIN_FILE=' + str(toolchain),
+                  '-DANDROID_ABI=' + abi,
+                  '-DANDROID_PLATFORM=android-' + str(API_LEVEL),
+                  '-DANDROID_STL=' + ANDROID_STL,
+                  '-DCMAKE_BUILD_TYPE=Release',
+                  '-DDOBBY_SOURCE_DIR=' + str(dobby_dir)]
+    if rust_evolution_policy:
+        cmake_args += ['-DPGRAZOR_RUST_EVOLUTION_POLICY=ON',
+                       '-DPGRAZOR_RUST_EVOLUTION_POLICY_LIB=' + str(rust_lib)]
+    _run(cmake_args)
     _run([cmake, '--build', build_dir, '--target', TARGET])
 
     built = _locate_built_library(build_dir)
@@ -481,6 +518,8 @@ def build_one(root, abi, download=False, ndk=None, dobby_dir=None,
         'dobby_commit': DOBBY_COMMIT,
         'dobby_sha256': DOBBY_SHA256,
         'source_fingerprint': source_fingerprint(source),
+        'rust_evolution_policy': bool(rust_evolution_policy),
+        'rust_evolution_policy_lib_sha256': sha256(rust_lib) if rust_lib else None,
         'unstripped_sha256': sha256(unstripped),
         'stripped_sha256': sha256(output),
         'exports': sorted(EXPECTED_EXPORTS),
@@ -498,7 +537,8 @@ def _locate_built_library(build_dir):
     return matches[0]
 
 
-def build_all(root, abis=DEFAULT_ABIS, download=False):
+def build_all(root, abis=DEFAULT_ABIS, download=False,
+              rust_evolution_policy=False, rust_lib_dir=None):
     """Build every requested ABI; return {abi: Path to stripped .so}.
 
     Opt-in: requires PGRAZOR_NATIVE_PILOT=1. Shared NDK/CMake/Ninja/Dobby
@@ -513,6 +553,8 @@ def build_all(root, abis=DEFAULT_ABIS, download=False):
         raise RuntimeError('Missing game binding profile generator')
     subprocess.run([sys.executable,'-B',str(schema_generator),'generate','--check'],check=True,timeout=30)
     download = download or os.environ.get(_DOWNLOAD_ENV) == '1'
+    rust_evolution_policy = bool(
+        rust_evolution_policy or os.environ.get(_RUST_EVOLUTION_ENV) == '1')
     abis = list(dict.fromkeys(abis))
     if not abis:
         raise RuntimeError('No ABIs requested')
@@ -524,7 +566,9 @@ def build_all(root, abis=DEFAULT_ABIS, download=False):
     for abi in abis:
         results[abi] = build_one(
             root, abi, download=download, ndk=ndk, dobby_dir=dobby_dir,
-            cmake=cmake, ninja=ninja)
+            cmake=cmake, ninja=ninja,
+            rust_evolution_policy=rust_evolution_policy,
+            rust_lib_dir=rust_lib_dir)
     return results
 
 
@@ -539,9 +583,18 @@ def main(argv=None):
                         help='ABI to build; repeat for several (default: all release ABIs)')
     parser.add_argument('--download', action='store_true',
                         help='allow the one pinned Dobby download if not cached')
+    parser.add_argument('--rust-evolution-policy', action='store_true',
+                        help='link the optional Rust batch-evolution policy staticlib '
+                             '(build it first with pgrazor/rust/build_evolution_policy.py)')
+    parser.add_argument('--rust-lib-dir', type=Path, default=None,
+                        help='android-jni-libs directory holding per-ABI '
+                             'libpgr_evolution_policy.a '
+                             '(default: pgrazor/rust/pgr-evolution-policy/android-jni-libs)')
     args = parser.parse_args(argv)
     abis = tuple(args.abis) if args.abis else DEFAULT_ABIS
-    results = build_all(args.root, abis, download=args.download)
+    results = build_all(args.root, abis, download=args.download,
+                        rust_evolution_policy=args.rust_evolution_policy,
+                        rust_lib_dir=args.rust_lib_dir)
     for abi, path in results.items():
         print(abi, '->', path)
     return 0

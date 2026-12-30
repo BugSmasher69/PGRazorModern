@@ -18,6 +18,17 @@ if(NOT CMAKE_BUILD_TYPE)
   set(CMAKE_BUILD_TYPE Release CACHE STRING "" FORCE)
 endif()
 
+# Optional Rust batch-evolution policy (pgrazor/rust/pgr-evolution-policy).
+# Default OFF: the C++ policy in batch_evolution_policy.h is compiled and
+# linked exactly as before. When ON, the prebuilt per-ABI staticlib is
+# linked into pgrazor_core and the header forwards to its C ABI instead.
+# Build the staticlibs first with pgrazor/rust/build_evolution_policy.py;
+# pgrazor/native_build.py --rust-evolution-policy drives the same path.
+option(PGRAZOR_RUST_EVOLUTION_POLICY
+  "Use the Rust batch-evolution policy instead of the C++ implementation" OFF)
+set(PGRAZOR_RUST_EVOLUTION_POLICY_LIB ""
+  CACHE FILEPATH "Path to libpgr_evolution_policy.a for ANDROID_ABI (empty = default crate output)")
+
 # Hidden visibility + PIC everywhere; the version script is the real export gate.
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 set(CMAKE_C_VISIBILITY_PRESET hidden)
@@ -200,6 +211,43 @@ target_include_directories(pgrazor_core PRIVATE
   ${DOBBY_SOURCE_DIR}/include)
 
 target_link_libraries(pgrazor_core PRIVATE dobby_static)
+
+if(PGRAZOR_RUST_EVOLUTION_POLICY)
+  if(NOT ANDROID_ABI)
+    message(FATAL_ERROR
+      "PGRAZOR_RUST_EVOLUTION_POLICY requires ANDROID_ABI (arm64-v8a or x86_64).")
+  endif()
+  if(PGRAZOR_RUST_EVOLUTION_POLICY_LIB)
+    set(_pgrazor_rust_lib "${PGRAZOR_RUST_EVOLUTION_POLICY_LIB}")
+  else()
+    set(_pgrazor_rust_lib
+      "${CMAKE_CURRENT_SOURCE_DIR}/../rust/pgr-evolution-policy/android-jni-libs/${ANDROID_ABI}/libpgr_evolution_policy.a")
+  endif()
+  get_filename_component(_pgrazor_rust_lib "${_pgrazor_rust_lib}"
+    ABSOLUTE BASE_DIR "${CMAKE_BINARY_DIR}")
+  if(NOT EXISTS "${_pgrazor_rust_lib}")
+    message(FATAL_ERROR
+      "Rust evolution-policy staticlib not found: ${_pgrazor_rust_lib}\n"
+      "Build it first, e.g.: python pgrazor/rust/build_evolution_policy.py\n"
+      "or pass -DPGRAZOR_RUST_EVOLUTION_POLICY_LIB=<path to libpgr_evolution_policy.a>.")
+  endif()
+  add_library(pgr_evolution_policy_rust STATIC IMPORTED GLOBAL)
+  set_target_properties(pgr_evolution_policy_rust PROPERTIES
+    IMPORTED_LOCATION "${_pgrazor_rust_lib}")
+  target_link_libraries(pgrazor_core PRIVATE pgr_evolution_policy_rust)
+  target_compile_definitions(pgrazor_core PRIVATE PGRAZOR_RUST_EVOLUTION_POLICY=1)
+  # Rust's std runtime may reference these Bionic shims; satisfy them here so
+  # the later -Wl,-z,defs link stays strict.
+  find_library(PGRAZOR_RUST_DL_LIB dl)
+  if(PGRAZOR_RUST_DL_LIB)
+    target_link_libraries(pgrazor_core PRIVATE ${PGRAZOR_RUST_DL_LIB})
+  endif()
+  find_library(PGRAZOR_RUST_LOG_LIB log)
+  if(PGRAZOR_RUST_LOG_LIB)
+    target_link_libraries(pgrazor_core PRIVATE ${PGRAZOR_RUST_LOG_LIB})
+  endif()
+  unset(_pgrazor_rust_lib)
+endif()
 
 # These observers hold pinned arguments across the game's original callback.
 # Unwind their native roots if the original propagates an IL2CPP exception.

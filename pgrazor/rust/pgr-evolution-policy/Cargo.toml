@@ -1,0 +1,22 @@
+[package]
+name = "pgr-evolution-policy"
+version = "0.1.0"
+edition = "2021"
+description = "PGRazor batch-evolution wire policy: tag validation, command parsing, identity reconciliation and candy/item budgeting. Rust port of pgrazor/native/batch_evolution_policy.h"
+license = "MIT"
+publish = false
+
+[lib]
+name = "pgr_evolution_policy"
+# staticlib: linked into libpgrazor-core.so by CMake (symbols stay local
+# behind pgrazor/native/pgrazor.map). rlib: used by `cargo test` on the host.
+crate-type = ["staticlib", "rlib"]
+
+# Release settings for the Android staticlib. Host tests run in the debug
+# profile, where panics unwind and libtest works as usual.
+[profile.release]
+panic = "abort"
+lto = true
+codegen-units = 1
+opt-level = 3
+strip = "symbols"

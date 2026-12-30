@@ -6,6 +6,11 @@
 #include <limits>
 #include <map>
 #include <string>
+#include <utility>
+
+#if defined(PGRAZOR_RUST_EVOLUTION_POLICY)
+#include "../rust/pgr-evolution-policy/include/pgr_evolution_policy_ffi.h"
+#endif
 
 namespace pgr_evolution {
 
@@ -18,6 +23,9 @@ struct Command {
 
 // Accept well-formed UTF-8, excluding Unicode control code points and the wire delimiter.
 inline bool valid_tag(const char* data,size_t size) {
+#if defined(PGRAZOR_RUST_EVOLUTION_POLICY)
+    return pgr_evo_valid_tag(reinterpret_cast<const uint8_t*>(data),size)!=0;
+#else
     if(!data||size==0||size>64)return false;
     for(size_t i=0;i<size;) {
         const unsigned char first=static_cast<unsigned char>(data[i]);
@@ -40,9 +48,21 @@ inline bool valid_tag(const char* data,size_t size) {
         i+=count;
     }
     return true;
+#endif
 }
 
 inline bool parse(const char* data,size_t size,Command& out) {
+#if defined(PGRAZOR_RUST_EVOLUTION_POLICY)
+    PgrEvoCommand parsed{};
+    if(pgr_evo_parse(reinterpret_cast<const uint8_t*>(data),size,&parsed)==0)return false;
+    Command result;
+    result.token=static_cast<uint64_t>(parsed.token);
+    result.mode=parsed.mode;
+    result.remove_tag=parsed.remove_tag!=0;
+    result.tag.assign(reinterpret_cast<const char*>(parsed.tag),parsed.tag_len);
+    out=result;
+    return true;
+#else
     if(!data||size<7)return false;
     const char* end=data+size;
     if((data[0]!='1'&&data[0]!='2')||data[1]!='|')return false;
@@ -72,9 +92,22 @@ inline bool parse(const char* data,size_t size,Command& out) {
     parsed.token=token;parsed.mode=mode;parsed.remove_tag=remove_tag;parsed.tag.assign(cursor,tag_size);
     out=parsed;
     return true;
+#endif
 }
 
 inline std::string normalize_tag(const std::string& tag) {
+#if defined(PGRAZOR_RUST_EVOLUTION_POLICY)
+    if(tag.empty())return std::string();
+    std::string ffi_normalized(tag.size(),'\0');
+    size_t written=0;
+    if(pgr_evo_normalize_tag(reinterpret_cast<const uint8_t*>(tag.data()),tag.size(),
+                             reinterpret_cast<uint8_t*>(ffi_normalized.data()),ffi_normalized.size(),&written)!=0) {
+        ffi_normalized.resize(written);
+        return ffi_normalized;
+    }
+    // Wire tags are UTF-8-validated before they reach Command. This bytewise
+    // fallback preserves the legacy behavior for arbitrary game tag strings.
+#endif
     size_t offset=(!tag.empty()&&tag[0]=='#')?1:0;
     std::string normalized=tag.substr(offset);
     for(char& c:normalized)if(c>='A'&&c<='Z')c=static_cast<char>(c-'A'+'a');
@@ -86,9 +119,14 @@ inline std::string normalize_tag(const std::string& tag) {
 inline bool reconciled_identity(uint64_t original_id,uint64_t result_id,int target,
                                 bool original_present,int original_species,
                                 bool result_present,int result_species) {
+#if defined(PGRAZOR_RUST_EVOLUTION_POLICY)
+    return pgr_evo_reconciled_identity(original_id,result_id,target,original_present?1:0,
+                                       original_species,result_present?1:0,result_species)!=0;
+#else
     if(original_id==0||result_id==0||target<=0)return false;
     if(result_id==original_id)return original_present&&original_species==target;
     return !original_present&&result_present&&result_species==target;
+#endif
 }
 
 struct Candidate {
@@ -96,6 +134,53 @@ struct Candidate {
     int species=0,target=0,form=0,family=0,candy=0,item=0,item_count=0;
 };
 
+#if defined(PGRAZOR_RUST_EVOLUTION_POLICY)
+// The Rust budget is authoritative. The public maps mirror successful Rust
+// reservations because production code and the existing policy test inspect
+// them directly; failed reservations leave Rust state and the mirrors intact.
+struct Budget {
+    std::map<int,int64_t> candy,items;
+
+    Budget()=default;
+    ~Budget(){pgr_evo_budget_free(state_);}
+    Budget(const Budget&)=delete;
+    Budget& operator=(const Budget&)=delete;
+    Budget(Budget&& other):candy(std::move(other.candy)),items(std::move(other.items)),state_(other.state_){other.state_=nullptr;}
+    Budget& operator=(Budget&& other) {
+        if(this!=&other) {
+            pgr_evo_budget_free(state_);
+            candy=std::move(other.candy);
+            items=std::move(other.items);
+            state_=other.state_;
+            other.state_=nullptr;
+        }
+        return *this;
+    }
+
+    bool reserve(const Candidate& candidate,int candy_stock,int item_stock) {
+        if(!state_)state_=pgr_evo_budget_new();
+        if(!state_)return false;
+        const PgrEvoCandidate ffi_candidate{candidate.id,candidate.species,candidate.target,
+                                             candidate.form,candidate.family,candidate.candy,
+                                             candidate.item,candidate.item_count};
+        if(pgr_evo_budget_reserve(state_,&ffi_candidate,candy_stock,item_stock)==0)return false;
+        if(candidate.candy>0) {
+            uint8_t found=0;
+            const int64_t used=pgr_evo_budget_candy_used(state_,candidate.family,&found);
+            candy[candidate.family]=found?used:candy[candidate.family]+candidate.candy;
+        }
+        if(candidate.item_count>0) {
+            uint8_t found=0;
+            const int64_t used=pgr_evo_budget_item_used(state_,candidate.item,&found);
+            items[candidate.item]=found?used:items[candidate.item]+candidate.item_count;
+        }
+        return true;
+    }
+
+private:
+    PgrEvoBudget* state_=nullptr;
+};
+#else
 struct Budget {
     std::map<int,int64_t> candy,items;
 
@@ -122,6 +207,7 @@ struct Budget {
         return true;
     }
 };
+#endif
 
 } // namespace pgr_evolution
 
