@@ -97,6 +97,12 @@ jobs:
           cargo install cargo-ndk
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo ndk --version
+      - name: Install Rust Android targets
+        working-directory: pgrazor/rust
+        run: |
+          rustup target add aarch64-linux-android x86_64-linux-android
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          rustup target list --installed
       - name: Test Rust policy (cargo test)
         working-directory: pgrazor/rust/pgr-evolution-policy
         run: |
@@ -124,9 +130,23 @@ jobs:
             exit $code
           }
       - name: Build Rust static libraries for Android
+        # Capture output into the step summary + an annotation so failures
+        # are readable without downloading raw logs (same trick as Clippy).
         run: |
-          python -B pgrazor/rust/build_evolution_policy.py
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $output = python -B pgrazor/rust/build_evolution_policy.py 2>&1 | ForEach-Object { "$_" }
+          $code = $LASTEXITCODE
+          $output | ForEach-Object { Write-Host $_ }
+          if ($code -ne 0) {
+            "## Rust staticlib build output" | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Encoding utf8
+            "``````text" | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Encoding utf8
+            $output | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Encoding utf8
+            "``````" | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Encoding utf8
+            $text = ($output -join "`n")
+            if ($text.Length -gt 6000) { $text = $text.Substring(0, 6000) }
+            $escaped = $text -replace '%', '%25' -replace "`r`n", '%0A' -replace "`n", '%0A' -replace "`r", '%0D'
+            Write-Host "::error title=Rust staticlib build output::$escaped"
+            exit $code
+          }
       - name: Build default native library (arm64 size baseline)
         if: inputs.abi != 'x86_64'
         run: |
@@ -144,8 +164,20 @@ jobs:
           if ($env:ABI_INPUT -eq 'arm64-v8a' -or $env:ABI_INPUT -eq 'x86_64') {
             $nativeArgs += @('--abi', $env:ABI_INPUT)
           }
-          python -B pgrazor/native_build.py @nativeArgs
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $output = python -B pgrazor/native_build.py @nativeArgs 2>&1 | ForEach-Object { "$_" }
+          $code = $LASTEXITCODE
+          $output | ForEach-Object { Write-Host $_ }
+          if ($code -ne 0) {
+            "## Rust-linked native build output" | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Encoding utf8
+            "``````text" | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Encoding utf8
+            $output | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Encoding utf8
+            "``````" | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Encoding utf8
+            $text = ($output -join "`n")
+            if ($text.Length -gt 6000) { $text = $text.Substring(0, 6000) }
+            $escaped = $text -replace '%', '%25' -replace "`r`n", '%0A' -replace "`n", '%0A' -replace "`r", '%0D'
+            Write-Host "::error title=Rust-linked native build output::$escaped"
+            exit $code
+          }
       - name: Summarize library sizes
         if: always()
         run: |
