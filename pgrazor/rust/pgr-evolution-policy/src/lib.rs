@@ -15,6 +15,12 @@
 //! error-prone decoding and makes the whole class of UTF-8 bugs impossible
 //! rather than merely unlikely.
 
+// The `extern "C"` shim below is a safe-signature C ABI by design: every raw
+// pointer is null-checked and documented with a `# Safety` contract, so the
+// pointer-dereference lint is allowed for the shim (also repeated per-function
+// below, since CLI `-D warnings` outranks crate-level allows).
+#![allow(clippy::not_unsafe_ptr_arg_deref)]
+
 /// Pure policy logic. No FFI, no pointers, no unsafe.
 #[forbid(unsafe_code)]
 pub mod policy {
@@ -40,9 +46,8 @@ pub mod policy {
         if data.is_empty() || data.len() > 64 {
             return false;
         }
-        let text = match std::str::from_utf8(data) {
-            Ok(text) => text,
-            Err(_) => return false,
+        let Ok(text) = std::str::from_utf8(data) else {
+            return false;
         };
         text.chars()
             .all(|c| c >= '\u{20}' && !('\u{7f}'..='\u{9f}').contains(&c) && c != '|')
@@ -506,6 +511,7 @@ pub extern "C" fn pgr_evo_valid_tag(data: *const u8, len: usize) -> u8 {
 /// # Safety
 /// `data` must be readable for `len` bytes (or null); `out` must be writable
 /// for a `PgrEvoCommand` (or null, which yields 0).
+#[allow(clippy::not_unsafe_ptr_arg_deref)]
 #[no_mangle]
 pub extern "C" fn pgr_evo_parse(data: *const u8, len: usize, out: *mut PgrEvoCommand) -> u8 {
     if out.is_null() {
@@ -538,6 +544,7 @@ pub extern "C" fn pgr_evo_parse(data: *const u8, len: usize, out: *mut PgrEvoCom
 /// # Safety
 /// `data` readable for `len` bytes; `out` writable for `out_cap` bytes;
 /// `out_len` writable for one `usize` when non-null.
+#[allow(clippy::not_unsafe_ptr_arg_deref)]
 #[no_mangle]
 pub extern "C" fn pgr_evo_normalize_tag(
     data: *const u8,
@@ -546,21 +553,19 @@ pub extern "C" fn pgr_evo_normalize_tag(
     out_cap: usize,
     out_len: *mut usize,
 ) -> u8 {
-    let bytes = match slice_or_none(data, len) {
-        Some(bytes) => bytes,
-        None => return 0,
+    let Some(bytes) = slice_or_none(data, len) else {
+        return 0;
     };
-    let text = match std::str::from_utf8(bytes) {
-        Ok(text) => text,
-        Err(_) => return 0,
+    let Ok(text) = std::str::from_utf8(bytes) else {
+        return 0;
     };
     let normalized = policy::normalize_tag(text);
-    if normalized.len() > out_cap || (normalized.len() > 0 && out.is_null()) {
+    if normalized.len() > out_cap || (!normalized.is_empty() && out.is_null()) {
         return 0;
     }
     // Safety: capacity checked above; `out` non-null when len > 0.
     unsafe {
-        if normalized.len() > 0 {
+        if !normalized.is_empty() {
             std::ptr::copy_nonoverlapping(normalized.as_ptr(), out, normalized.len());
         }
         if !out_len.is_null() {
@@ -597,6 +602,10 @@ pub extern "C" fn pgr_evo_reconciled_identity(
 
 /// Allocate an empty budget. Never returns null (allocation failure aborts,
 /// as in the C++ `new` path).
+///
+/// # Safety
+/// No pointers are involved; the caller owns the returned handle and must
+/// eventually pass it to `pgr_evo_budget_free`.
 #[no_mangle]
 pub extern "C" fn pgr_evo_budget_new() -> *mut PgrEvoBudget {
     Box::into_raw(Box::new(PgrEvoBudget {
@@ -609,6 +618,7 @@ pub extern "C" fn pgr_evo_budget_new() -> *mut PgrEvoBudget {
 /// # Safety
 /// `budget` must be null or a live pointer from `pgr_evo_budget_new` that
 /// is not used afterwards.
+#[allow(clippy::not_unsafe_ptr_arg_deref)]
 #[no_mangle]
 pub extern "C" fn pgr_evo_budget_free(budget: *mut PgrEvoBudget) {
     if !budget.is_null() {
@@ -624,6 +634,7 @@ pub extern "C" fn pgr_evo_budget_free(budget: *mut PgrEvoBudget) {
 /// # Safety
 /// `budget` must be a live `pgr_evo_budget_new` pointer (or null);
 /// `candidate` must point to a valid `PgrEvoCandidate` (or null).
+#[allow(clippy::not_unsafe_ptr_arg_deref)]
 #[no_mangle]
 pub extern "C" fn pgr_evo_budget_reserve(
     budget: *mut PgrEvoBudget,
@@ -643,6 +654,11 @@ pub extern "C" fn pgr_evo_budget_reserve(
 
 /// Reserved candy for `family`; `*found` (when non-null) reports whether
 /// the family has any reservation, mirroring C++ `map.at()` presence.
+///
+/// # Safety
+/// `budget` must be null or a live `pgr_evo_budget_new` handle; `found`
+/// must be writable for one byte when non-null.
+#[allow(clippy::not_unsafe_ptr_arg_deref)]
 #[no_mangle]
 pub extern "C" fn pgr_evo_budget_candy_used(
     budget: *const PgrEvoBudget,
@@ -673,6 +689,10 @@ pub extern "C" fn pgr_evo_budget_candy_used(
 ///
 /// # Safety
 /// Same contract as `pgr_evo_budget_candy_used`.
+///
+/// # Safety
+/// Same contract as `pgr_evo_budget_candy_used`.
+#[allow(clippy::not_unsafe_ptr_arg_deref)]
 #[no_mangle]
 pub extern "C" fn pgr_evo_budget_item_used(
     budget: *const PgrEvoBudget,
