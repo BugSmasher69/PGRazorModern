@@ -435,7 +435,7 @@ pub mod policy {
 // functions return u8 booleans (0/1) instead of Rust `bool`.
 // ======================================================================
 
-use policy::{reconciled_identity, Budget, Candidate, Command};
+use policy::{reconciled_identity, Budget, Candidate};
 
 /// C layout of `PgrEvoCommand` (80 bytes; see the C header for offsets).
 #[repr(C)]
