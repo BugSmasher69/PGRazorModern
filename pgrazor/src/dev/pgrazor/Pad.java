@@ -150,8 +150,6 @@ public final class Pad {
             c.drawRoundRect(0f,0f,100f,101f,30f,30f,paint);
             paint.setShader(badgeGradient);c.drawCircle(50f,50.4f,40f,paint);
             paint.setShader(null);paint.setColor(Color.WHITE);c.drawPath(star,paint);
-            // Status dot: the launcher doubles as a quiet "spoofing on" indicator.
-            paint.setColor(Control.desiredEnabled()?accent():Theme.faint());c.drawCircle(80f,81f,7f,paint);
             c.restore();}
     }
 
