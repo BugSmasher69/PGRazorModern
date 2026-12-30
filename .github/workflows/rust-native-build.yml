@@ -115,6 +115,12 @@ jobs:
             "``````text" | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Encoding utf8
             $output | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Encoding utf8
             "``````" | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Encoding utf8
+            # Also emit as an annotation (readable via the Checks API):
+            # escape workflow-command characters, keep the first chunk.
+            $text = ($output -join "`n")
+            if ($text.Length -gt 6000) { $text = $text.Substring(0, 6000) }
+            $escaped = $text -replace '%', '%25' -replace "`r`n", '%0A' -replace "`n", '%0A' -replace "`r", '%0D'
+            Write-Host "::error title=Clippy output::$escaped"
             exit $code
           }
       - name: Build Rust static libraries for Android
